@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz – nøkkelskjerm</title>
+<style>
+/*
+  KEY SCREEN: Quiz (document quiz, IBE160 / Uke 5 – Datamodellering)
+  Governing spine sections:
+    DESIGN.md      Components: Verification badge (badge-unverified), Unverified reason, Source chip, Answer feedback;
+                   Colors (amber only for "Ikke verifisert"; no green/red in feedback); Layout & Spacing (max-w-3xl)
+    EXPERIENCE.md  Component Patterns: Quiz question, Answer feedback, Verification badge, Unverified reason (quiz exception),
+                   Source chip, Skip
+                   State Patterns: Submit failed, Quiz finished
+                   Interaction Primitives (Quiz), Accessibility Floor (Quiz feedback focus, badges)
+                   Key Flows: Flow 3 steps 1, 2, 4 + Failure
+  Mock only: stock shadcn/ui neutral light tokens. The spine is the contract.
+*/
+:root{
+  --background:#FFFFFF;--foreground:#0A0A0A;--card:#FFFFFF;--muted:#F5F5F5;--muted-foreground:#737373;
+  --border:#E5E5E5;--primary:#171717;--primary-foreground:#FAFAFA;--secondary:#F5F5F5;
+  --destructive:#EF4444;--destructive-text:#DC2626;
+  --radius:0.5rem;--radius-sm:0.375rem;
+  --status-verified:#047857;--status-verified-bg:#ECFDF5;
+  --status-unverified:#78350F;--status-unverified-bg:#FEF3C7;--status-unverified-border:#B45309;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#EAEAEA;color:var(--foreground);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px;line-height:1.5;padding:32px 16px}
+.sheet-title{max-width:1240px;margin:0 auto 12px;font-size:13px;color:#525252}
+.sheet-title b{color:var(--foreground)}
+.row{max-width:1240px;margin:0 auto 48px;display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap}
+.col{display:flex;flex-direction:column;gap:8px}
+.caption{font-size:12px;color:#525252}
+/* phone frame */
+.phone{width:390px;max-width:100%;background:#0A0A0A;border-radius:44px;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,.15);flex:none}
+.phone-screen{background:var(--background);border-radius:34px;overflow:hidden;min-height:780px}
+.status-bar{display:flex;justify-content:space-between;padding:14px 26px 6px;font-size:13px;font-weight:600}
+.phone .app-header{padding:0 16px}
+.phone .main{padding:20px 16px 32px}
+/* browser frame */
+.browser{flex:1;min-width:320px;background:var(--background);border:1px solid #D4D4D4;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.chrome{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#F5F5F5;border-bottom:1px solid var(--border)}
+.dot{width:11px;height:11px;border-radius:50%;background:#D4D4D4}
+.url{flex:1;margin-left:12px;background:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 10px;font-size:12px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-header{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 24px;border-bottom:1px solid var(--border)}
+.app-header .brand{font-weight:600}
+.app-header .user{font-size:13px;color:var(--muted-foreground)}
+.main{max-width:768px;margin:0 auto;padding:28px 24px 36px}
+.crumb{font-size:12px;color:var(--muted-foreground);margin:0 0 12px}
+h2{font-size:18px;line-height:28px;font-weight:600;margin:0}
+.muted{color:var(--muted-foreground)}
+/* shadcn primitives */
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.qtext{font-size:16px;font-weight:500;margin:12px 0 16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;border-radius:var(--radius-sm);font:inherit;font-size:14px;font-weight:500;border:1px solid transparent;cursor:pointer;white-space:nowrap}
+.btn-primary{background:var(--primary);color:var(--primary-foreground)}
+.btn-outline{background:var(--background);border-color:var(--border);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.btn-link{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;color:var(--foreground);text-decoration:underline;text-underline-offset:4px;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.btn-link svg{width:14px;height:14px}
+.badge{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:2px 10px;font-size:12px;font-weight:600;line-height:16px;border:1px solid transparent;white-space:nowrap}
+.badge svg{width:12px;height:12px}
+.badge-verified{background:var(--status-verified-bg);color:var(--status-verified)}
+.badge-unverified{background:var(--status-unverified-bg);color:var(--status-unverified)}
+.icon{width:16px;height:16px;flex:none}
+/* radio group */
+.radios{display:grid;gap:10px;margin:0 0 20px;padding:0;border:0}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm)}
+.radio .dotc{width:16px;height:16px;border-radius:50%;border:1px solid var(--primary);flex:none;margin-top:2px;display:grid;place-items:center}
+.radio.checked .dotc::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--primary)}
+.radio.focus{outline:2px solid #A3A3A3;outline-offset:2px}
+.key{font-size:12px;color:var(--muted-foreground);margin:-8px 0 16px}
+/* answer feedback */
+.feedback{background:var(--muted);border-radius:var(--radius);padding:16px;margin-top:4px}
+.verdict{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;margin:0 0 12px;color:var(--foreground)}
+.verdict svg{width:20px;height:20px}
+.opts{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.opts li{display:flex;justify-content:space-between;gap:12px;background:var(--background);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px}
+.opts .mark{font-size:12px;font-weight:600;white-space:nowrap}
+.opts li.correct{border-color:var(--foreground)}
+.explain{margin:0 0 12px}
+.reason{display:flex;gap:8px;align-items:flex-start;color:var(--status-unverified);font-size:14px;margin:0 0 12px}
+.reason svg{margin-top:2px}
+.source{display:flex;align-items:center;gap:6px;font-size:13px}
+.next{margin-top:16px;display:flex;justify-content:flex-end}
+/* short answer */
+label.lbl{display:block;font-size:14px;font-weight:500;margin:0 0 8px}
+.textarea{width:100%;min-height:96px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;font:inherit;font-size:14px;background:var(--background);resize:vertical}
+.actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.alert-inline{display:flex;gap:8px;align-items:flex-start;color:var(--destructive-text);font-size:14px;margin-top:10px}
+.alert-inline svg{margin-top:2px}
+/* score */
+.score{font-size:36px;line-height:40px;font-weight:700;margin:8px 0 4px;letter-spacing:-.02em}
+</style>
+</head>
+<body>
+
+<p class="sheet-title"><b>A · Spørsmål 4 før og etter svar</b> — flervalgsspørsmål merket «Ikke verifisert». Begrunnelsen vises først i tilbakemeldingen.</p>
+<div class="row">
+
+  <!-- Phone: before answering -->
+  <div class="col">
+    <span class="caption">Mobil · før svar (begrunnelsen er skjult)</span>
+    <div class="phone"><div class="phone-screen">
+      <div class="status-bar"><span>09:41</span><span>5G</span></div>
+      <div class="app-header"><span class="brand">AI Study Buddy</span><span class="user">Ingrid</span></div>
+      <div class="main">
+        <p class="crumb">IBE160 · Uke 5 – Datamodellering</p>
+        <div class="card">
+          <div class="card-head">
+            <h2>Spørsmål 4 av 12</h2>
+            <span class="badge badge-unverified">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              Ikke verifisert</span>
+          </div>
+          <p class="qtext" id="q4">Hva kjennetegner en fremmednøkkel i en relasjonsdatabase?</p>
+          <div class="radios" role="radiogroup" aria-labelledby="q4">
+            <div class="radio checked focus" role="radio" aria-checked="true"><span class="dotc"></span><span>Den identifiserer hver rad i tabellen entydig.</span></div>
+            <div class="radio" role="radio" aria-checked="false"><span class="dotc"></span><span>Den refererer til primærnøkkelen i en annen tabell.</span></div>
+            <div class="radio" role="radio" aria-checked="false"><span class="dotc"></span><span>Den kan aldri inneholde NULL-verdier.</span></div>
+            <div class="radio" role="radio" aria-checked="false"><span class="dotc"></span><span>Den må alltid bestå av flere attributter.</span></div>
+          </div>
+          <button class="btn btn-primary" type="button">Svar</button>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- Browser: after answering -->
+  <div class="col" style="flex:1;min-width:320px">
+    <span class="caption">Desktop · etter svar (tilbakemelding under spørsmålet)</span>
+    <div class="browser">
+      <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160/dokumenter/uke-5-datamodellering/quiz</span></div>
+      <div class="app-header"><span class="brand">AI Study Buddy</span><span class="user">Ingrid</span></div>
+      <div class="main">
+        <p class="crumb">IBE160 · Uke 5 – Datamodellering</p>
+        <div class="card">
+          <div class="card-head">
+            <h2>Spørsmål 4 av 12</h2>
+            <span class="badge badge-unverified">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              Ikke verifisert</span>
+          </div>
+          <p class="qtext">Hva kjennetegner en fremmednøkkel i en relasjonsdatabase?</p>
+
+          <div class="feedback">
+            <h3 class="verdict" tabindex="-1">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              Feil</h3>
+            <ul class="opts">
+              <li><span>Den identifiserer hver rad i tabellen entydig.</span><span class="mark">Ditt svar</span></li>
+              <li class="correct"><span>Den refererer til primærnøkkelen i en annen tabell.</span><span class="mark">✓ Riktig svar</span></li>
+              <li><span>Den kan aldri inneholde NULL-verdier.</span><span></span></li>
+              <li><span>Den må alltid bestå av flere attributter.</span><span></span></li>
+            </ul>
+            <p class="explain">Det du valgte, beskriver en primærnøkkel. En fremmednøkkel er et attributt som peker til primærnøkkelen i en annen tabell, og slik kobler den tabellene sammen.</p>
+            <p class="reason">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              <span>ikke støttet av teksten på side 18</span></p>
+            <div class="source"><span class="muted">Kilde:</span>
+              <button class="btn-link" type="button" aria-label="s. 18, åpne side 18">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                s. 18</button></div>
+          </div>
+          <div class="next"><button class="btn btn-primary" type="button">Neste</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="sheet-title"><b>B · Spørsmål 7 og resultat</b> — vurderingen av kortsvaret feilet (svaret er beholdt, «Hopp over» tilbys); resultatskjermen til slutt.</p>
+<div class="row">
+
+  <div class="col" style="flex:1.4;min-width:320px">
+    <span class="caption">Desktop · kortsvar, innsending feilet</span>
+    <div class="browser">
+      <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160/dokumenter/uke-5-datamodellering/quiz</span></div>
+      <div class="main">
+        <div class="card">
+          <div class="card-head"><h2>Spørsmål 7 av 12</h2>
+            <span class="badge badge-verified">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+              Verifisert</span></div>
+          <p class="qtext" style="margin-bottom:12px">Forklar kort hva normalisering er, og hvorfor vi normaliserer en datamodell.</p>
+          <label class="lbl" for="a7">Ditt svar</label>
+          <textarea class="textarea" id="a7">Normalisering er å dele opp tabeller slik at samme data ikke lagres flere steder. Da unngår vi oppdateringsanomalier.</textarea>
+          <div class="actions">
+            <button class="btn btn-primary" type="button">Svar</button>
+            <button class="btn btn-outline" type="button">Hopp over</button>
+          </div>
+          <div class="alert-inline" role="alert">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+            <span>Vi fikk ikke vurdert svaret ditt akkurat nå. Prøv igjen, eller hopp over spørsmålet.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col" style="flex:1;min-width:300px">
+    <span class="caption">Desktop · quiz ferdig</span>
+    <div class="browser">
+      <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160/…/quiz</span></div>
+      <div class="main">
+        <div class="card" style="text-align:center;padding:28px 20px">
+          <p class="muted" style="margin:0">Uke 5 – Datamodellering</p>
+          <p class="score">8,5 av 12</p>
+          <div style="height:16px"></div>
+          <button class="btn btn-primary" type="button">Tilbake til kurset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

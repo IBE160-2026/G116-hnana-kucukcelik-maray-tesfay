@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<!--
+  UX Design Validation Report — skeleton template.
+
+  This file is a starter the synthesis pass fills in directly. There is no
+  substitution engine. The LLM:
+    1. Reads {doc_workspace}/review-rubric.md and every review-{slug}.md from
+       additional reviewers.
+    2. Copies this skeleton.
+    3. Replaces the placeholder content (everything between TEMPLATE markers)
+       with the consolidated review, preserving the structure and CSS.
+    4. Writes the result to {doc_workspace}/validation-report.html.
+    5. Writes a markdown twin to {doc_workspace}/validation-report.md.
+
+  Visual rules the LLM must preserve:
+    - The container width, the color tokens, the typography.
+    - One dimension = one collapsible <section class="dimension">.
+    - Verdict pill uses the verdict-* class matching its judgment.
+    - Severity badge uses the badge-sev-* class matching its level.
+    - Each extra reviewer (accessibility, adversarial, etc.) gets its own
+      collapsible section below the rubric dimensions.
+    - The footer always shows the artifact paths and timestamp.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UX Design Validation: AI Study Buddy</title>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --surface: #ffffff;
+    --border: #e7e5e4;
+    --text: #1c1917;
+    --muted: #78716c;
+
+    --verdict-strong: #16a34a;
+    --verdict-adequate: #65a30d;
+    --verdict-thin: #d97706;
+    --verdict-broken: #dc2626;
+
+    --sev-low: #64748b;
+    --sev-medium: #ca8a04;
+    --sev-high: #ea580c;
+    --sev-critical: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+
+  header.report-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+  .title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .title .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  .synthesis {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--muted);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin-bottom: 24px;
+    font-size: 15.5px;
+  }
+  .synthesis p { margin: 0 0 10px; }
+  .synthesis p:last-child { margin-bottom: 0; }
+
+  .dimension-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .dim-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .dim-card .dim-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .dim-card .dim-verdict { font-size: 14px; font-weight: 600; }
+
+  section.dimension, section.reviewer-section { margin-bottom: 14px; }
+  section.dimension details, section.reviewer-section details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  section summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  section summary::-webkit-details-marker { display: none; }
+  section summary::before {
+    content: "▸";
+    display: inline-block;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+  }
+  section details[open] summary::before { transform: rotate(90deg); }
+  section summary h2 {
+    display: inline;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    flex: 1;
+  }
+  .verdict-pill {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: white;
+  }
+  .verdict-strong { background: var(--verdict-strong); }
+  .verdict-adequate { background: var(--verdict-adequate); }
+  .verdict-thin { background: var(--verdict-thin); }
+  .verdict-broken { background: var(--verdict-broken); }
+
+  .dim-body { padding: 4px 20px 18px; }
+  .dim-judgment { color: var(--text); font-size: 14.5px; }
+  .dim-judgment p { margin: 0 0 10px; }
+
+  .findings-list { padding: 0 20px 4px; }
+  article.finding {
+    padding: 14px 0;
+    border-top: 1px solid var(--border);
+  }
+  article.finding:first-child { border-top: none; }
+  article.finding header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .badge {
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+  }
+  .badge-sev-low { background: rgba(100, 116, 139, 0.12); color: var(--sev-low); }
+  .badge-sev-medium { background: rgba(202, 138, 4, 0.14); color: var(--sev-medium); }
+  .badge-sev-high { background: rgba(234, 88, 12, 0.14); color: var(--sev-high); }
+  .badge-sev-critical { background: rgba(220, 38, 38, 0.14); color: var(--sev-critical); }
+  .finding-title { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 200px; }
+  .finding-location { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+  .finding-note, .finding-fix { margin-top: 6px; font-size: 14px; }
+  .finding-fix strong { color: var(--muted); font-weight: 500; }
+
+  .reviewer-source {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  .mechanical {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-top: 24px;
+    font-size: 14px;
+  }
+  .mechanical h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .mechanical ul { margin: 0; padding-left: 20px; }
+  .mechanical li { margin-bottom: 4px; color: var(--text); }
+
+  footer.report-footer {
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  footer .meta { display: flex; gap: 24px; flex-wrap: wrap; }
+  .resolution { border-left-color: var(--verdict-adequate); }
+  .resolution h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .resolution ul { margin: 0 0 10px; padding-left: 20px; }
+  .resolution li { margin-bottom: 4px; font-size: 14.5px; }
+  .resolution .label { font-weight: 600; }
+  .severity-totals { font-size: 13px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="container">
+
+    <header class="report-header">
+      <div class="title">
+        <h1>AI Study Buddy — UX Design Validation Report</h1>
+        <div class="subtitle">.docs/planning-artifacts/ux-designs/ux-ai-study-buddy-2026-10-19/DESIGN.md<br>.docs/planning-artifacts/ux-designs/ux-ai-study-buddy-2026-10-19/EXPERIENCE.md</div>
+        <div class="severity-totals">Findings across all lenses: 1 critical · 7 high · 26 medium · 34 low</div>
+      </div>
+    </header>
+
+    <div class="synthesis">
+      <p>Adequate. The verification layer is a clean, source-extractable contract. The three states map 1:1 to <code>verification_status</code>, every color token has a hex value and a dark pair, all text combinations pass AA, and the architecture references (AD-2/5/9/11, FR-8/18, NFR-5/6) resolve. The one gap a consumer will trip over is quiz answer feedback: the quiz is an in-scope screen, but it has no visual or behavioral spec for correct / partly correct / incorrect, and the &quot;green only for Verifisert&quot; rule rules out the obvious default. The other gaps are mid-sized: the Document card and the edit affordance are used but never specified, and the quiz and upload states are incomplete.</p>
+      <p>The two extra lenses shift the picture toward &quot;needs fixes before build&quot;. The consistency lens against the PRD and architecture spine found 0 critical / 3 high / 9 medium / 9 low: the source-view decision contradicted AD-5, live badge updates hung on a deferred Realtime-or-polling choice, and an item edited while pending would show &quot;Sjekkes&quot; forever. The accessibility lens found 1 critical / 3 high / 9 medium / 10 low: badge text contrast passes AA in both modes, but the light-mode unverified border (#FCD34D on white, 1.44:1) fails the 3:1 non-text target, and the global 1–4 quiz shortcuts fail WCAG 2.1.4. Across all three lenses: 1 critical / 7 high / 26 medium / 34 low.</p>
+    </div>
+
+    <div class="synthesis resolution">
+      <h2>Resolution status (2026-10-22)</h2>
+      <p>All findings below were triaged after the review. This report records the findings as raised; the status here reflects what has since been done.</p>
+      <p class="label">User decisions</p>
+      <ul>
+        <li>pdf.js (react-pdf 11.0.0) renders the source view on every breakpoint; AD-5 amended in the architecture spine.</li>
+        <li>&quot;Ikke sjekket&quot; badge for items edited before grounding finished.</li>
+        <li>&quot;Hopp over&quot; for short answers when evaluation fails or the daily cap is hit; skipped questions are excluded from the total.</li>
+        <li>The unverified reason is shown only with quiz feedback, not before answering.</li>
+        <li>&quot;Vis som tekst&quot; toggle in the source view (FR-7).</li>
+        <li>AD-9 amended: <code>score numeric(5,1)</code>.</li>
+      </ul>
+      <p>All other critical, high and medium findings, and most lows, were fixed directly in DESIGN.md and EXPERIENCE.md.</p>
+      <p class="label">Still open</p>
+      <ul>
+        <li>Q&amp;A not-found Answer vs FR-31 wording — deferred until Q&amp;A is built.</li>
+        <li>Processing Notice text — pending the spine's Deferred item.</li>
+        <li>Quiz resume — assumed not in v1.</li>
+        <li>Mockups — not yet produced.</li>
+      </ul>
+    </div>
+
+    <div class="dimension-summary">
+      <div class="dim-card">
+        <div class="dim-name">Flow coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Token completeness</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Component coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-thin)">thin</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">State coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Visual reference coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Bloat &amp; overspecification</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Inheritance discipline</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Shape fit</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+    </div>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Flow coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Checked UJ-1, UJ-2 and UJ-3 from PRD §2.3 (the source named in frontmatter) against Key Flows 1–3. All three have a named protagonist (Ingrid), numbered steps, a bold climax and a failure line.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Flow 3 is tagged UJ-3 but does not act it out</h3>
+              <span class="finding-location">EXPERIENCE.md Key Flows, Flow 3</span>
+            </header>
+            <div class="finding-note">UJ-3 is a weak-points quiz started from the course overview, and its payoff is the count dropping (7 → 3). Flow 3 is a document quiz whose climax shows the count rising (&quot;Svake punkter: 0 → 4&quot;).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a short Flow 4 (or a variant paragraph): Course page → &quot;Øv på svake punkter&quot; → weak-points quiz → &quot;Svake punkter: 7 → 3&quot;. Or retag Flow 3 as UJ-1 only.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Flow 2's climax depends on an unspecified &quot;Rediger&quot; affordance</h3>
+              <span class="finding-location">EXPERIENCE.md Flow 2 step 4; Component Patterns</span>
+            </header>
+            <div class="finding-note">Nothing says where the edit button sits, whether editing is inline or in a Dialog, how cancel works, or what a failed save looks like. Component Patterns has only &quot;Edited marker&quot;.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add an &quot;Item edit&quot; row to Component Patterns (placement, inline vs Dialog, save/cancel, failure toast), or state that edit UI is out of scope and uses a plain shadcn Dialog form.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Flow 2's &quot;Failure&quot; line describes the mobile variant, not a failure</h3>
+              <span class="finding-location">EXPERIENCE.md Flow 2</span>
+            </header>
+            <div class="finding-note">The real failure (the source page does not load) exists only in State Patterns.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Relabel it &quot;Variant (phone)&quot; and add a one-line failure that points to the &quot;Source page fails to load&quot; state.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Token completeness</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Extracted 10 color tokens (5 light, 5 dark) and 4 component entries. Prose references (<code>{colors.status-verified}</code>, <code>-verified-bg</code>, <code>-unverified</code>, <code>-unverified-bg</code>, <code>-unverified-border</code>) all resolve. All values are hex. Computed text contrast: verified 5.21:1 (light) / 7.88:1 (dark); unverified 8.15:1 / 12.03:1; the unverified reason on a white card is 9.07:1. All pass AA.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Component tokens bind only the light tokens</h3>
+              <span class="finding-location">DESIGN.md frontmatter components.badge-verified, badge-unverified; Colors</span>
+            </header>
+            <div class="finding-note">Dark-mode binding depends on one prose sentence (&quot;Dark mode uses the <code>-dark</code> variants&quot;). A consumer generating CSS variables from frontmatter alone would ship light-only badges.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add explicit dark bindings per component (e.g. <code>foreground-dark: '{colors.status-verified-dark}'</code>), or one explicit mapping line in Colors that names each light → dark pair.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">AA claim asserted without numbers</h3>
+              <span class="finding-location">DESIGN.md Colors</span>
+            </header>
+            <div class="finding-note">The contrast claim is not backed by recorded ratios.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Record the computed ratios next to each pair.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title"><code>typography:</code>, <code>rounded:</code> and <code>spacing:</code> parse as null</h3>
+              <span class="finding-location">DESIGN.md frontmatter</span>
+            </header>
+            <div class="finding-note">The keys hold only comments; spec-strict linters may reject null maps.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Drop the keys, or use <code>{ note: 'inherited from shadcn starter' }</code> per the spec's platform-convention pattern.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Unverified left border is 1.44:1 and the spec does not say it is decorative</h3>
+              <span class="finding-location">DESIGN.md Components, Unverified reason</span>
+            </header>
+            <div class="finding-note"><code>#FCD34D</code> on a white card is below the 3:1 non-text target. Acceptable because the badge and its text carry the meaning, but unstated.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add &quot;decorative, redundant cue; not relied on for status&quot; so nobody &quot;fixes&quot; it later.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Unverified reason and Source view panel have no <code>components</code> entry</h3>
+              <span class="finding-location">DESIGN.md frontmatter</span>
+            </header>
+            <div class="finding-note">Their visual specs exist only in prose.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add <code>unverified-reason</code> (text color plus border token) so the left-border token is machine-bound.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>Component coverage</h2>
+          <span class="verdict-pill verdict-thin">thin</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Components named across both spines: Verification badge, Unverified reason, Source chip, Source view / Source view panel, Edited marker, Upload dropzone, Generation progress, Quiz question, Document card, quiz feedback, score screen, Processing Notice dialog, item edit (&quot;Rediger&quot;). Only the first four have rows in both files.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Quiz answer feedback has no row in either spine</h3>
+              <span class="finding-location">EXPERIENCE.md Component Patterns &quot;Quiz question&quot;; DESIGN.md Components</span>
+            </header>
+            <div class="finding-note">Verdict (correct / partly correct / incorrect), correct option, explanation and source chip sit on an in-scope screen, and DESIGN.md reserves green for &quot;Verifisert&quot; (&quot;never used for buttons, success toasts or decoration&quot;). A developer has no sanctioned way to style &quot;Riktig&quot; / &quot;Feil&quot; and will likely reach for green/red, breaking the reservation or blurring verdict with verification.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add an &quot;Answer feedback&quot; row to both files: verdict as icon + text (lucide Check / CircleDot / X + &quot;Riktig&quot; / &quot;Delvis riktig&quot; / &quot;Feil&quot;) in <code>foreground</code> on <code>muted</code>, no emerald, <code>destructive</code> only if explicitly allowed. Layout order: verdict → correct option → explanation → source chip.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Document card is used but never specified</h3>
+              <span class="finding-location">EXPERIENCE.md Flow 1 steps 3–4; State Patterns &quot;Scanned PDF&quot;, &quot;Extraction failed&quot;</span>
+            </header>
+            <div class="finding-note">Four statuses (&quot;Leser filen …&quot;, &quot;Klar&quot;, &quot;Kan ikke leses&quot;, &quot;Noe gikk galt…&quot;) and their actions appear, but there is no row in either file.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a Document card row: status → label → available actions → badge style (shadcn Badge variant).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Dropzone, Generation progress, Quiz question and Edited marker lack a visual spec</h3>
+              <span class="finding-location">DESIGN.md Components</span>
+            </header>
+            <div class="finding-note">They have behavioral rows only. The dropzone has no shadcn equivalent, so idle / drag-over / disabled-until-notice appearance is undefined.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add one line each: dropzone = dashed <code>border</code> Card, <code>muted</code> on drag-over; progress = vertical step list with lucide Circle / Loader2 / Check; edited marker = <code>text-xs text-muted-foreground</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Name drift: &quot;Source view panel&quot; vs &quot;Source view&quot;</h3>
+              <span class="finding-location">DESIGN.md Components; EXPERIENCE.md Component Patterns, State Patterns, IA</span>
+            </header>
+            <div class="finding-note">The same component has two names across the spines.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use one name in both files.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title"><code>ScrollArea</code> missing from the shadcn list; tooltip has no touch path</h3>
+              <span class="finding-location">DESIGN.md Components</span>
+            </header>
+            <div class="finding-note"><code>ScrollArea</code> is used in the Source view panel spec but not listed. The badge tooltip is hover/focus only (acceptable, as the information is non-essential).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add ScrollArea to the list, and note that the tooltip is skipped on touch.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>State coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Walked the four IA surfaces. Upload: notice, rejected file, scanned, extraction failed are covered. Generation: running, failed, cap are covered. Quiz: unverified question, short-answer evaluating / failed, finished, cap are covered. Source view: loading, failed, embed fallback are covered.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Multiple-choice submit has no loading or failure state</h3>
+              <span class="finding-location">EXPERIENCE.md State Patterns, &quot;Short-answer evaluation running/failed&quot;</span>
+            </header>
+            <div class="finding-note">AD-9 computes the verdict on the server and sends the correct option only after submit, so MC submit is a round-trip too, but loading/failure states exist only for short answers.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Generalize to &quot;Answer submitting&quot; and &quot;Answer submit failed&quot; for both question types; keep the short-answer copy as the AI-specific case.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Quiz cold-load, empty and resume states are missing</h3>
+              <span class="finding-location">EXPERIENCE.md IA &quot;Quiz&quot;; State Patterns</span>
+            </header>
+            <div class="finding-note">Nothing covers loading the quiz, opening &quot;Øv på svake punkter&quot; with zero Weak Points, or returning to a half-finished quiz (FR-22 saves each answer as given).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add three rows: quiz loading (Skeleton), no Weak Points (button disabled or an empty message in du-voice), and leaving mid-quiz (what is kept and where the user resumes).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Upload in transit is not covered</h3>
+              <span class="finding-location">EXPERIENCE.md State Patterns, Upload rows</span>
+            </header>
+            <div class="finding-note">No state for bytes uploading to Storage or for a Storage/network failure; &quot;Leser filen …&quot; appears only in Flow 1.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add &quot;Uploading&quot; (per-file Progress) and &quot;Upload failed&quot; (message + &quot;Prøv igjen&quot;) rows, and promote &quot;Leser filen …&quot; to a state row.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Generation queued, completed and already-running states are missing</h3>
+              <span class="finding-location">EXPERIENCE.md State Patterns</span>
+            </header>
+            <div class="finding-note"><code>queued</code> (FR-15, AD-6), the completed state (&quot;Ferdig! Du har … klare.&quot;, Flow 1 only) and the AD-6 one-job-per-Document case are not listed.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add rows, or fold them into the Generation progress row.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Q&amp;A Answer badge states and the not-found Answer are undefined</h3>
+              <span class="finding-location">EXPERIENCE.md IA note, Component Patterns</span>
+            </header>
+            <div class="finding-note">Answers are grounded before they are shown (AD-12), so &quot;Sjekkes&quot; never applies. &quot;Det står ikke i dokumentet.&quot; has no defined badge or chip behavior, although FR-31 requires a Source Reference on every Answer.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add one sentence: Answers show only the final states, and the not-found Answer shows no badge or chip (or state what it shows).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Offline / lost connection is not addressed</h3>
+              <span class="finding-location">EXPERIENCE.md State Patterns</span>
+            </header>
+            <div class="finding-note">Acceptable for this scope, but unstated.</div>
+            <div class="finding-fix"><strong>Fix:</strong> One line: &quot;Network errors use the standard toast; no offline mode in v1.&quot;</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Visual reference coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p><code>mockups/</code> and <code>wireframes/</code> do not exist yet. <code>imports/</code> and <code>.working/</code> are empty. There are no orphans and no unspecific references.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">No &quot;spine wins on conflict&quot; statement</h3>
+              <span class="finding-location">EXPERIENCE.md IA</span>
+            </header>
+            <div class="finding-note">Harmless with no visuals, but required once mocks arrive at finalize.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add <code>→ Composition reference: mockups/… Spine wins on conflict.</code> under EXPERIENCE.md IA at finalize.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Bloat &amp; overspecification</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Both spines are lean, rely on tables, and keep scope restatement to a single paragraph.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Source view row restates architecture implementation</h3>
+              <span class="finding-location">EXPERIENCE.md Component Patterns, &quot;Source view&quot;</span>
+            </header>
+            <div class="finding-note">Signed URL lifetime, user-session client and storage policy are already owned by AD-2/AD-5.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Cut it to &quot;File fetched per AD-2/AD-5&quot; and keep only UX-visible behavior (embed vs pdf.js, header, navigation).</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Inheritance discipline</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Both <code>sources</code> paths resolve. PRD glossary terms (Study Material, Document, Page, Question, Answer, Review Session, Weak Point, Processing Notice, Output Language, Detail Level) are used verbatim. The step order matches AD-6. Column names (<code>verification_status</code>, <code>unverified_reason</code>, <code>source_pages</code>, <code>edited_by_user</code>, <code>failure_reason</code>, <code>document_pages</code>) match AD-6/AD-8. The status values match exactly.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Example numbers disagree</h3>
+              <span class="finding-location">EXPERIENCE.md Flow 3 step 4; State Patterns</span>
+            </header>
+            <div class="finding-note">Flow 3 has &quot;Svake punkter: 0 → 4&quot;, State Patterns &quot;Quiz finished&quot; has &quot;7 → 3&quot;, and PRD UJ-3 has &quot;seven to three&quot;.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use 7 → 3 in the weak-points flow and keep the document-quiz example separate.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">&quot;Daily cap reached&quot; names quiz feedback generically</h3>
+              <span class="finding-location">EXPERIENCE.md State Patterns</span>
+            </header>
+            <div class="finding-note">AD-7 caps only AI feedback calls (short answer, 200/day); multiple-choice scoring is not capped.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Write &quot;short-answer feedback&quot;; the cap state then disables only &quot;Svar&quot; on short-answer questions.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Shape fit</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>DESIGN.md sections are in canonical order (Brand &amp; Style → Colors → Typography → Layout &amp; Spacing → Elevation &amp; Depth → Shapes → Components → Do's and Don'ts). EXPERIENCE.md has every required default plus Responsive &amp; Platform, which applies because of the split view vs Sheet breakpoint.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Inspiration &amp; Anti-patterns omitted; EXPERIENCE.md lacks <code>description</code></h3>
+              <span class="finding-location">EXPERIENCE.md frontmatter</span>
+            </header>
+            <div class="finding-note">Defensible: the memlog records no reference products, and the PRD's &quot;NotebookLM-style&quot; applies to out-of-scope Q&amp;A.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Optionally add a one-line <code>description</code>, and a note that Inspiration was skipped under the Fast path.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Consistency vs PRD + architecture spine</h2>
+          <span class="reviewer-source">.docs/planning-artifacts/ux-designs/ux-ai-study-buddy-2026-10-19/review-consistency.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Verdict: mostly consistent, with fixes needed before build. The verification vocabulary (pending/verified/unverified → Sjekkes/Verifisert/Ikke verifisert), the flag-not-hide rule, the never-blocking badge, edit-keeps-badge (AD-11), the post-submit reveal of correct answers, half-point scoring and the five-step order all line up with the PRD and spine.</p>
+            <p>The problems: (1) the 2026-10-22 decision to render the real PDF page goes against the letter of AD-5 and adds a library the Stack does not have; (2) &quot;updates without reload&quot; depends on a decision the spine defers, and as written covers more than the job row; (3) several edge states (item edited while pending, feedback cap mid-quiz, regeneration jobs, stale jobs) have no defined UI and a developer would have to invent one. Items marked &quot;user decides&quot; need a spine or PRD amendment, or a small UX change.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Rendering the original PDF page contradicts AD-5's single-text-source rule</h3>
+              <span class="finding-location">EXPERIENCE Component Patterns &quot;Source view&quot;, Responsive, Accessibility; Spine AD-5, Stack</span>
+            </header>
+            <div class="finding-note">AD-5's Prevents line names &quot;source view … reading the document differently&quot; and says &quot;Nothing parses the original file again&quot;. pdf.js is also missing from the Stack table, and pdf.js on <code>&lt; lg</code> plus the fallback on <code>≥ lg</code> make it a dependency on every breakpoint.</div>
+            <div class="finding-fix"><strong>Fix:</strong> (User decides.) Amend AD-5: the source view may display the stored PDF, while all text still comes from <code>document_pages</code>; add a pinned <code>pdfjs-dist</code> version to the Stack with a note on Next.js worker setup, matched to unpdf's bundled pdf.js so page numbering stays identical.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">&quot;Updates without reload&quot; depends on a deferred Realtime-or-polling decision</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Item checking&quot;, &quot;Generation progress&quot;, aria-live; Spine AD-6, AD-13, Deferred</span>
+            </header>
+            <div class="finding-note">The badge change comes from the material rows' <code>verification_status</code>, but AD-6 says the UI reads progress only from the job row, and AD-13 adds only <code>generation_jobs</code> to the Realtime publication.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Watch the job row (<code>steps_done</code>, <code>status</code>); when <code>grounding</code> appears in <code>steps_done</code> or status becomes <code>completed</code>, refetch that Document's material once (which also triggers the batch announcement). Record the Realtime-or-polling decision before FR-15 is built.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">An item edited while still pending stays &quot;Sjekkes&quot; forever</h3>
+              <span class="finding-location">EXPERIENCE Component &quot;Verification badge&quot;, &quot;Edited marker&quot;, Flow 1 step 5; Spine AD-8, AD-11</span>
+            </header>
+            <div class="finding-note">AD-8 grounding writes a verdict only if the row has not been edited since read, and AD-11 says an edit never changes <code>verification_status</code>. The permanent &quot;Vi sjekker om dette står i kilden&quot; tooltip breaks the Voice honesty rule.</div>
+            <div class="finding-fix"><strong>Fix:</strong> (User decides.) When <code>pending</code> and the job is <code>completed</code>/<code>failed</code>, show a neutral &quot;Ikke sjekket&quot; (&quot;Redigert før sjekken ble ferdig&quot;). Or block editing while pending (conflicts with &quot;never blocks&quot;).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Feedback cap or failed evaluation can stall a quiz</h3>
+              <span class="finding-location">EXPERIENCE Component &quot;Quiz question&quot;, State &quot;Daily cap reached&quot;, &quot;Short-answer evaluation failed&quot;; Spine AD-7, AD-9; PRD FR-22</span>
+            </header>
+            <div class="finding-note">&quot;Neste&quot; is enabled only after feedback and the cap disables &quot;Svar&quot;, so a short-answer question leaves the user with no way forward.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add &quot;Hopp over&quot; for short-answer questions when evaluation is unavailable; no <code>question_answers</code> row is written. Define how a skipped question counts in <code>total</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Daily-cap message is UX-authored and pre-disables, but caps are server-side</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Daily cap reached&quot;, Voice; Spine AD-7, Conventions &quot;Action results&quot;</span>
+            </header>
+            <div class="finding-note">There is no read API for remaining quota, conventions say the UI shows the server's <code>error</code> string as is, and the three caps differ (20 jobs, 50 Q&amp;A, 200 feedback).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Have the server return the text as the refused action's <code>error</code> and disable the button for the rest of the session after that refusal, or add a small <code>ai_calls</code> read query. Name which limit was hit (&quot;Grensen er 50 spørsmål per dag&quot;).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Showing the unverified reason before answering can leak the answer</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Unverified question in a quiz&quot;, Flow 3 step 1; Spine AD-9</span>
+            </header>
+            <div class="finding-note"><code>unverified_reason</code> is free text (e.g. &quot;teksten på side 18 sier X, ikke Y&quot;), and AD-9 says correct options reach the client only after submission.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Keep the badge before answering but show the reason with the feedback, or require that question reasons never quote option or model-answer content (prompt rule + test).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Generation progress always shows five steps</h3>
+              <span class="finding-location">EXPERIENCE Component &quot;Generation progress&quot;; Spine AD-6 &quot;Regeneration&quot;</span>
+            </header>
+            <div class="finding-note">A regeneration job has the steps <code>[kind, grounding]</code>.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Render the steps from the job's own step list, not a fixed list of five.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Stale jobs show &quot;pågår&quot; indefinitely</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Job running&quot; / &quot;Job failed&quot;; Spine AD-6 &quot;Stale jobs&quot;</span>
+            </header>
+            <div class="finding-note">A <code>running</code> job with <code>heartbeat_at</code> older than 6 minutes counts as failed, but the row still says <code>running</code> until marked.</div>
+            <div class="finding-fix"><strong>Fix:</strong> The job-status read treats a stale <code>running</code> job as <code>failed</code> (&quot;tidsgrense – prøv igjen&quot;) and shows &quot;Prøv igjen&quot;.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Regeneration conflicts with user edits; &quot;Prøv igjen&quot; would fail again</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Job failed&quot;; Spine AD-11; PRD FR-16</span>
+            </header>
+            <div class="finding-note">AD-11 says the step fails and asks the user to confirm again, but the UX offers only &quot;Prøv igjen&quot; without the confirmation flag.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a failure variant with an <code>AlertDialog</code> (&quot;Du har redigert N elementer som blir erstattet. Fortsette?&quot;) that retries with the flag. Can ship with FR-16 (Tier 2).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Source chip shows only pages in multi-Document contexts</h3>
+              <span class="finding-location">DESIGN + EXPERIENCE Components &quot;Source chip&quot;; PRD §3, FR-17, FR-26, UJ-2</span>
+            </header>
+            <div class="finding-note">A Source Reference is Document + Page; course-level Review Sessions and weak-points quizzes mix Documents, so &quot;Kilde: s. 12&quot; is ambiguous.</div>
+            <div class="finding-fix"><strong>Fix:</strong> In multi-Document contexts the chip reads &quot;Kilde: {dokumentnavn}, s. 12&quot;; the page-only label stays on single-Document screens.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">FR-7's &quot;extracted text alongside page N&quot; has no UI for PDFs</h3>
+              <span class="finding-location">EXPERIENCE Component &quot;Source view&quot;; PRD FR-7</span>
+            </header>
+            <div class="finding-note">Since the 2026-10-22 decision, PDFs show only the rendered page.</div>
+            <div class="finding-fix"><strong>Fix:</strong> (User decides.) Add a &quot;Vis tekst&quot; toggle that shows <code>document_pages.text</code>, or reword FR-7 so it is checked by test only.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Q&amp;A &quot;not in the Document&quot; Answer is not specified</h3>
+              <span class="finding-location">EXPERIENCE Voice table; PRD FR-30, FR-31; Spine AD-12, AD-8</span>
+            </header>
+            <div class="finding-note">FR-31/AD-12 require every Answer to carry <code>source_pages</code> and pass <code>groundItems()</code>, but a not-found Answer has no supporting page. The example string is Norwegian, while Answers use the Document's <code>output_language</code>.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Define a &quot;not found&quot; Answer variant with no source chip and no (or a neutral) badge, generated in the Output Language. Flag FR-31's &quot;at least one Source Reference&quot; wording for a PRD tweak.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Quiz-finish screen depends on Tier 2 features</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Quiz finished&quot;, IA Quiz; PRD §9.3, FR-25, FR-27</span>
+            </header>
+            <div class="finding-note">The weak-point delta and &quot;Øv på svake punkter&quot; are Tier 2; FR-27 also requires the action unavailable at 0 Weak Points.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add the Tier 1 version (score + &quot;Tilbake til kurset&quot;), hide/disable the button at 0, and define the &quot;before&quot; number as the previous attempt's <code>weak_point_count_after</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">&quot;8,5 av 12&quot; needs a non-integer score column</h3>
+              <span class="finding-location">EXPERIENCE &quot;Quiz finished&quot;; PRD FR-22; Spine AD-9</span>
+            </header>
+            <div class="finding-note">AD-9 does not give the column type; an <code>int</code> column would silently break half-point scoring.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Migration note: <code>score numeric(5,1)</code>, or store <code>score_halves int</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">No explicit status → UI label mapping</h3>
+              <span class="finding-location">EXPERIENCE State Patterns, Flow 1; Spine AD-5, AD-6</span>
+            </header>
+            <div class="finding-note"><code>queued</code> has no label and step states are derived from <code>steps_done</code>.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a small table: <code>extracting</code>→&quot;Leser filen …&quot;, <code>ready</code>→&quot;Klar&quot;, <code>unsupported_scanned</code>→&quot;Kan ikke leses&quot;, <code>extraction_failed</code>→&quot;Noe gikk galt …&quot;; job <code>queued</code>→&quot;I kø&quot;, <code>running</code>→per-step, <code>completed</code>→&quot;Ferdig!&quot;, <code>failed</code>→reason.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Q&amp;A Answers are never pending</h3>
+              <span class="finding-location">EXPERIENCE IA badge list, State &quot;Item checking&quot;; Spine AD-8</span>
+            </header>
+            <div class="finding-note">Answers pass <code>groundItems()</code> before display, so &quot;all three states&quot; and &quot;Item checking … Everywhere&quot; should not apply.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Answers show only Verifisert / Ikke verifisert, with a separate &quot;Leter i dokumentet …&quot; loading state.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Native PDF embed failure cannot be detected on desktop</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Source page fails to load&quot;, Component &quot;Source view&quot;</span>
+            </header>
+            <div class="finding-note">A cross-origin iframe/embed gives no failure signal, and desktop Safari's <code>#page=N</code> support is unverified; the assumption covers only mobile.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Widen the assumption to desktop Safari/Firefox, or use pdf.js on every breakpoint for one code path.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">&quot;Åpne i ny fane&quot; undefined for text Documents; signed URL expires in the new tab</h3>
+              <span class="finding-location">EXPERIENCE Component &quot;Source view&quot;</span>
+            </header>
+            <div class="finding-note">Text Documents have no file page, and a short-lived URL fails on reload.</div>
+            <div class="finding-fix"><strong>Fix:</strong> For PDFs generate a fresh signed URL on click; for text Documents drop the link or point to an app route.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Two sources of copy for upload limits</h3>
+              <span class="finding-location">EXPERIENCE State &quot;Rejected file&quot;, Voice; Spine AD-5, Conventions</span>
+            </header>
+            <div class="finding-note">Type/size are browser-checked (UX copy), page count is checked in <code>registerDocument</code> (server <code>error</code>).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Note that the page-limit text belongs to <code>registerDocument</code>, and keep 20 MB / 150 in one shared constant.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">No Norwegian term map for PRD glossary terms</h3>
+              <span class="finding-location">EXPERIENCE Voice, Flows; PRD §3 Glossary</span>
+            </header>
+            <div class="finding-note">The UI mixes &quot;kort&quot;/&quot;Flashcards&quot;, &quot;Kvalitetssjekk&quot;/&quot;sjekkes&quot;, &quot;item&quot;/&quot;element&quot;; Review Session, Key Concept and Q&amp;A Session have no fixed label.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a short PRD-term → Bokmål-label table.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Smaller gaps: multi-page tooltip, quiz abandonment, FR-24 slow state, Processing Notice placeholder</h3>
+              <span class="finding-location">EXPERIENCE Components, States, Flow 1; PRD FR-22, FR-24, FR-8; Spine Deferred</span>
+            </header>
+            <div class="finding-note">The verified tooltip says &quot;side N&quot; for multi-page items; leaving mid-quiz has no UI; FR-24's 10 s limit has no slow state; the Processing Notice text is blocked by a spine Deferred item and is not marked as a placeholder.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use &quot;side 12, 14&quot;; add a &quot;Quiz avbrutt&quot; note (&quot;Svarene dine er lagret&quot;); add slow-state text after ~10 s; mark notice copy <code>[PENDING: Deferred FR-8 text]</code>.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Accessibility</h2>
+          <span class="reviewer-source">.docs/planning-artifacts/ux-designs/ux-ai-study-buddy-2026-10-19/review-accessibility.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Verdict: pass with changes (baseline WCAG 2.1 AA and PRD NFR-6). The badge palette is solid: all badge text pairs pass AA comfortably in both modes (verified 5.21:1 / 7.88:1, unverified 8.15:1 / 12.03:1, reason line 9.07:1 / 15.98:1), and &quot;icon + text, never colour alone&quot; is written in as a rule. The light-mode unverified left border (#FCD34D on #FFFFFF) is 1.44:1 and fails the 3:1 non-text target; amber-600 #D97706 (3.19:1) or amber-700 #B45309 (5.02:1) would pass.</p>
+            <p>One rule as written fails WCAG: the global <code>1</code>–<code>4</code> quiz shortcuts (2.1.4). A few gaps will fail in practice unless the spec names them, because the shadcn/starter defaults won't cover them: <code>&lt;html lang&gt;</code>, the language of English Study Material, and the <code>Enter</code> shortcut colliding with focused buttons. Everything else is medium or low polish a solo developer can fix in an afternoon each.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Global single-key quiz shortcuts 1–4 fail WCAG 2.1.4</h3>
+              <span class="finding-location">EXPERIENCE.md Interaction Primitives</span>
+            </header>
+            <div class="finding-note">Unmodified character-key shortcuts with no off switch and no focus scoping. They clash with speech input (&quot;press 2&quot;) and screen readers in focus mode, and fire while typing digits into the short-answer <code>Textarea</code> unless guarded.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Scope the handler to the quiz question region (<code>onKeyDown</code> on the <code>RadioGroup</code>/container, not <code>window</code>); ignore <code>input</code>, <code>textarea</code>, <code>[contenteditable]</code> targets and any <code>ctrlKey</code>/<code>metaKey</code>/<code>altKey</code> event. Write the scoping rule into the spec.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title"><code>&lt;html lang&gt;</code> is not specified</h3>
+              <span class="finding-location">EXPERIENCE.md Foundation</span>
+            </header>
+            <div class="finding-note">The <code>with-supabase</code> starter ships <code>&lt;html lang=&quot;en&quot;&gt;</code>, so the Norwegian UI is read with English pronunciation everywhere (WCAG 3.1.1).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add <code>&lt;html lang=&quot;nb&quot;&gt;</code> to Foundation (one-line change in <code>app/layout.tsx</code>).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">English Study Material has no language markup</h3>
+              <span class="finding-location">EXPERIENCE.md Foundation; Source view</span>
+            </header>
+            <div class="finding-note">Summaries, flashcards, questions, <code>unverified_reason</code> and Answers can be English and would be read with Norwegian phonetics (WCAG 3.1.2). Source text is in the source language, which can differ from the Output Language.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Put <code>lang={outputLanguage === 'en' ? 'en' : 'nb'}</code> on every generated item and Answer container; store/detect a <code>source_language</code> per Document for source text, or note it as a known gap. Fixed UI strings keep <code>nb</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title"><code>Enter</code> shortcut collides with native button activation and focus move</h3>
+              <span class="finding-location">EXPERIENCE.md Interaction Primitives, Accessibility Floor</span>
+            </header>
+            <div class="finding-note">With focus on &quot;Svar&quot;, one press triggers both the click and the global handler, which can submit and skip past feedback; a screen-reader user can be moved on before hearing feedback (WCAG 3.2.2 / 2.4.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Drop the global <code>Enter</code> handler and rely on real buttons; focus the feedback heading, then Tab to &quot;Neste&quot;. Keep <code>Ctrl+Enter</code> in the <code>Textarea</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Unverified left border fails non-text contrast in light mode</h3>
+              <span class="finding-location">DESIGN.md frontmatter status-unverified-border; Components &quot;Unverified reason&quot;</span>
+            </header>
+            <div class="finding-note">#FCD34D on #FFFFFF = 1.44:1. Not a strict 1.4.11 failure (text carries the state), but the stated purpose (&quot;easy to spot when scrolling&quot;) fails for low-vision users.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use amber-600 #D97706 (3.19:1) or amber-700 #B45309 (5.02:1) with <code>border-l-4</code>; the badge's own border can stay amber-300.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Badge accessible name set via <code>aria-label</code> on a non-interactive element</h3>
+              <span class="finding-location">EXPERIENCE.md Accessibility Floor, bullet 1</span>
+            </header>
+            <div class="finding-note">shadcn <code>Badge</code> has no role; several screen readers skip <code>aria-label</code> on generic elements, and in lists the reason would be read twice (WCAG 4.1.2 / 1.3.1).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Keep the badge as visible text, mark the icon <code>aria-hidden</code>, let the visible reason line give detail; use <code>sr-only</code> text if needed. No <code>aria-label</code> on the badge.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Quiz feedback is both announced via aria-live and focused</h3>
+              <span class="finding-location">EXPERIENCE.md Accessibility Floor, bullet 3</span>
+            </header>
+            <div class="finding-note">Screen readers will read it twice, or one announcement cuts off the other (WCAG 4.1.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Move focus to a feedback heading (<code>tabIndex={-1}</code>) with no live region; keep <code>aria-live</code> only for messages without a focus change.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Multiple-choice feedback may be shown by colour alone</h3>
+              <span class="finding-location">EXPERIENCE.md Key Flows, Flow 3 step 2</span>
+            </header>
+            <div class="finding-note">The spec does not say how the correct option is marked; a green/red tint alone fails WCAG 1.4.1.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Mark options with text + icon (&quot;✓ Riktig svar&quot; / &quot;Ditt svar&quot;, <code>CheckCircle2</code>/<code>XCircle</code>, foreground colour, not verification green). Lock the <code>RadioGroup</code> with <code>aria-disabled</code>/readOnly behaviour.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Desktop split view has no visible close control</h3>
+              <span class="finding-location">EXPERIENCE.md Interaction Primitives</span>
+            </header>
+            <div class="finding-note">Only <code>Esc</code> is specified; the browser PDF viewer swallows <code>Esc</code> and arrows inside the <code>iframe</code>, and mouse users have no close control (WCAG 2.1.1 / 2.4.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add &quot;Lukk&quot; to the panel header on every breakpoint; use &quot;Forrige side&quot; / &quot;Neste side&quot; buttons as primary navigation; bind arrows only when focus is in the panel header.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Upload dropzone and its errors are not accessible by default</h3>
+              <span class="finding-location">EXPERIENCE.md Component Patterns &quot;Upload dropzone&quot;; State &quot;Rejected file&quot;</span>
+            </header>
+            <div class="finding-note">Drop zones are often a <code>div</code> with <code>onDrop</code>, and async errors must be announced (WCAG 2.1.1, 1.3.1, 3.3.1, 4.1.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Visible &quot;Velg filer&quot; <code>&lt;Button&gt;</code> triggering a labelled <code>&lt;input type=&quot;file&quot; multiple&gt;</code>; drop area as pointer enhancement; per-file errors in a <code>role=&quot;status&quot;</code> list linked via <code>aria-describedby</code>; visible reason while disabled before &quot;Jeg forstår&quot;.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Spinner and lock states can drop focus</h3>
+              <span class="finding-location">EXPERIENCE.md State &quot;Short-answer evaluation running&quot;</span>
+            </header>
+            <div class="finding-note"><code>disabled</code> on the focused &quot;Svar&quot; button sends focus to <code>&lt;body&gt;</code>, and a disabled <code>Textarea</code> cannot be read (WCAG 2.4.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use <code>aria-disabled=&quot;true&quot;</code> and ignore clicks while pending, <code>aria-busy</code> on the question region, <code>readOnly</code> Textarea; keep &quot;Vurderer svaret ditt …&quot; inside the button.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">A transient toast is the only error channel</h3>
+              <span class="finding-location">EXPERIENCE.md State &quot;Short-answer evaluation failed&quot;, Flow 3 failure</span>
+            </header>
+            <div class="finding-note">Sonner toasts auto-dismiss after about 4 s; slow readers and magnifier users may miss the only explanation (WCAG 2.2.1 advisory, 3.3.1).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Also show the server message inline under &quot;Svar&quot; (<code>role=&quot;alert&quot;</code>); if a toast is kept, use <code>duration: Infinity</code> for errors.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Mobile Sheet at 320 px can be filled by the pinned item</h3>
+              <span class="finding-location">EXPERIENCE.md Responsive &quot;&lt; lg&quot;; Source view</span>
+            </header>
+            <div class="finding-note">A long flashcard answer at 200 % text size can leave no room for the page (WCAG 1.4.10 / 1.4.4).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Cap the pinned item at <code>max-h-[30vh]</code> with its own scroll, or make it collapsible; never set <code>maximum-scale=1</code> / <code>user-scalable=no</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Embedded PDF accessibility depends on the uploaded file</h3>
+              <span class="finding-location">EXPERIENCE.md Source view; Accessibility Floor bullet 5</span>
+            </header>
+            <div class="finding-note">Untagged lecture PDFs read poorly; changing <code>src</code> for <code>#page=N</code> reloads the frame and silently loses focus (WCAG 1.3.1, 4.1.2).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Keep the <code>title</code>; update and politely announce &quot;Side N av M&quot; on page change; offer a &quot;Vis som tekst&quot; toggle showing <code>document_pages</code> text in the accessible <code>ScrollArea</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">pdf.js rendering details</h3>
+              <span class="finding-location">EXPERIENCE.md Source view, &lt; lg</span>
+            </header>
+            <div class="finding-note">PDF pages are 2-D layouts (a 1.4.10 exception), so the text fallback is the reflow answer.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Mark the <code>&lt;canvas&gt;</code> <code>aria-hidden</code>, put the text layer after it in DOM order with <code>lang</code> set, and keep it selectable and zoomable.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Tooltips carry extra info on the badge</h3>
+              <span class="finding-location">EXPERIENCE.md Component Patterns</span>
+            </header>
+            <div class="finding-note">A tooltip needs a focusable trigger; making every badge focusable adds dozens of tab stops, and touch users never see it (WCAG 1.4.13, 2.4.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Treat the tooltip as optional; don't make badges focusable for it; apply &quot;never hide the reason behind a tooltip only&quot; to the verified text too.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Source chip &quot;Kilde: s. 12, 14&quot; link purpose</h3>
+              <span class="finding-location">DESIGN.md Components; EXPERIENCE.md Component Patterns</span>
+            </header>
+            <div class="finding-note">One button cannot target two pages, and &quot;s.&quot; is read as the letter &quot;s&quot; (WCAG 2.4.4, 2.5.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> One button per page with <code>&lt;span className=&quot;sr-only&quot;&gt;side&lt;/span&gt;</code>, or an <code>aria-label</code> that starts with the visible text.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Source view focus management details</h3>
+              <span class="finding-location">EXPERIENCE.md Accessibility Floor bullet 4</span>
+            </header>
+            <div class="finding-note">Desktop heading focus is right if <code>tabIndex={-1}</code> and no focus trap; the mobile Radix Sheet focuses the first focusable element by default (WCAG 2.4.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use <code>onOpenAutoFocus</code> to focus the heading, <code>SheetTitle</code> for &quot;Side N av M&quot;, <code>onCloseAutoFocus</code> to return to the chip, and keep focus on the heading across an <code>lg</code> resize swap.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title"><code>ResizableHandle</code> needs a name</h3>
+              <span class="finding-location">EXPERIENCE.md Responsive &quot;≥ lg&quot;</span>
+            </header>
+            <div class="finding-note">react-resizable-panels gives <code>role=&quot;separator&quot;</code> but no label (WCAG 4.1.2).</div>
+            <div class="finding-fix"><strong>Fix:</strong> <code>aria-label=&quot;Endre bredde på kildevisningen&quot;</code>, plus a default size and <code>minSize={30}</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Batched announcements and progress</h3>
+              <span class="finding-location">EXPERIENCE.md Accessibility Floor bullet 2; Generation progress</span>
+            </header>
+            <div class="finding-note">The live region must be mounted and empty before insertion; step changes and &quot;Ferdig! …&quot; are not announced (WCAG 4.1.3).</div>
+            <div class="finding-fix"><strong>Fix:</strong> One polite <code>sr-only</code> live region in the document page layout; announce only step completions and the final message; render steps as an <code>&lt;ol&gt;</code> with text status.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Disabled action at the daily cap hides the reason from keyboard users</h3>
+              <span class="finding-location">EXPERIENCE.md State &quot;Daily cap reached&quot;</span>
+            </header>
+            <div class="finding-note">A <code>disabled</code> button cannot be focused (WCAG 1.3.1, 3.3.1).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Keep the inline message next to the button linked via <code>aria-describedby</code>; consider <code>aria-disabled</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Short-lived signed URLs are a hidden time limit</h3>
+              <span class="finding-location">EXPERIENCE.md Source view; AD-2</span>
+            </header>
+            <div class="finding-note">A slow reader paging after expiry gets &quot;Vi fikk ikke vist siden&quot; (WCAG 2.2.1 advisory).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Fetch a fresh signed URL on every page change, or on error before showing it.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Quiz question labelling not specified</h3>
+              <span class="finding-location">EXPERIENCE.md Component Patterns &quot;Quiz question&quot;</span>
+            </header>
+            <div class="finding-note">WCAG 1.3.1, 3.3.2.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Label the <code>RadioGroup</code> via <code>aria-labelledby</code>, give the <code>Textarea</code> a <code>&lt;Label&gt;</code>, render &quot;Spørsmål 4 av 12&quot; as a heading, and put badge + reason before the question in DOM order.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <div class="mechanical">
+      <h3>Mechanical notes</h3>
+      <ul>
+        <li>Component name drift: &quot;Source view panel&quot; (DESIGN) vs &quot;Source view&quot; (EXPERIENCE).</li>
+        <li>Cross-refs checked and resolving: AD-2, AD-5, AD-9, AD-11 (architecture spine); FR-8, FR-18, NFR-5, NFR-6, OQ3 (PRD); architecture §Consistency Conventions.</li>
+        <li>Frontmatter: DESIGN.md has <code>name</code>, <code>description</code>, <code>colors</code> (10 hex), <code>components</code> (4); <code>typography</code> / <code>rounded</code> / <code>spacing</code> are null. EXPERIENCE.md has <code>name</code>, <code>scope</code>, <code>sources</code>; <code>description</code> is absent.</li>
+        <li>Light/dark pairs are complete for all five status tokens. There is no <code>status-verified-border</code> (none is used).</li>
+        <li><code>badge-checking</code> uses a static (non-spinning) Loader2; consider lucide <code>Clock</code> so it does not read as frozen.</li>
+        <li>Keyboard shortcut <code>1</code>–<code>4</code> assumes at most 4 options; the PRD and architecture do not fix the option count.</li>
+        <li>No Mermaid in either spine.</li>
+        <li>Example figures to keep in sync: &quot;32 kort og 12 spørsmål&quot;, &quot;8,5 av 12&quot;, &quot;0 → 4&quot; / &quot;7 → 3&quot;.</li>
+      </ul>
+    </div>
+
+    <footer class="report-footer">
+      <div class="meta">
+        <span>Rubric: .docs/planning-artifacts/ux-designs/ux-ai-study-buddy-2026-10-19/review-rubric.md</span>
+        <span>Reviewers: review-consistency.md, review-accessibility.md</span>
+        <span>Generated: 2026-10-22T12:00:00+02:00</span>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

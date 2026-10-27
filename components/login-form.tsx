@@ -1,0 +1,124 @@
+"use client";
+
+import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import {
+  loginErrorMessage,
+  submitLogin,
+  type SubmitResult,
+} from "@/components/auth-messages";
+
+export function LoginForm({
+  className,
+  ...props
+}: React.ComponentPropsWithoutRef<"div">) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const router = useRouter();
+  // Guards against double submit while a request is in flight.
+  const submitting = useRef(false);
+
+  const handleLogin = async (e: React.SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    setError(null);
+    setIsLoading(true);
+
+    let result: SubmitResult;
+    try {
+      result = await submitLogin(createClient().auth, { email, password });
+    } catch {
+      result = { ok: false, error: loginErrorMessage() };
+    }
+
+    if (result.ok) {
+      // Stay busy (guard kept) until navigation finishes.
+      router.push(result.redirect);
+      router.refresh();
+      return;
+    }
+    setError(result.error);
+    submitting.current = false;
+    setIsLoading(false);
+  };
+
+  return (
+    <div className={cn("flex flex-col gap-6", className)} {...props}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-2xl">Logg inn</CardTitle>
+          <CardDescription>
+            Skriv inn e-post og passord for å logge inn.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleLogin} noValidate>
+            <div className="flex flex-col gap-6">
+              <div className="grid gap-2">
+                <Label htmlFor="email">E-post</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="navn@eksempel.no"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="password">Passord</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              <Button
+                type="submit"
+                className="w-full"
+                aria-disabled={isLoading}
+                aria-busy={isLoading}
+              >
+                {isLoading ? "Logger inn …" : "Logg inn"}
+              </Button>
+            </div>
+            <div className="mt-4 text-center text-sm">
+              Har du ikke konto?{" "}
+              <Link
+                href="/auth/sign-up"
+                className="underline underline-offset-4"
+              >
+                Registrer deg
+              </Link>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

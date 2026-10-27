@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kildevisning – nøkkelskjerm</title>
+<style>
+/*
+  KEY SCREEN: Source view (desktop split view + mobile Sheet) and item-card badge variants
+  Governing spine sections:
+    DESIGN.md      Components: Source view, Verification badge (all four), Unverified reason, Source chip;
+                   Layout & Spacing (split ~50/50, min 30 %); Colors; Typography (reason text-sm, edited marker text-xs muted)
+    EXPERIENCE.md  Component Patterns: Source view, Source chip, Verification badge (mapping incl. "Ikke sjekket"),
+                   Unverified reason, Item edit ("Rediger"), Edited marker
+                   Interaction Primitives (Source view: visible "Lukk"), Accessibility Floor (Source view focus,
+                   resize handle label, PDF page aria-hidden, source-chip names, badges)
+                   Responsive & Platform (>= lg split, < lg Sheet with pinned item)
+                   Key Flows: Flow 2 steps 2-3 + phone variant + "Vis som tekst" failure path
+  Mock only: stock shadcn/ui neutral light tokens. The spine is the contract.
+*/
+:root{
+  --background:#FFFFFF;--foreground:#0A0A0A;--card:#FFFFFF;--muted:#F5F5F5;--muted-foreground:#737373;
+  --border:#E5E5E5;--primary:#171717;--primary-foreground:#FAFAFA;--secondary:#F5F5F5;--accent:#F5F5F5;
+  --destructive:#EF4444;--destructive-text:#DC2626;
+  --radius:0.5rem;--radius-sm:0.375rem;
+  --status-verified:#047857;--status-verified-bg:#ECFDF5;
+  --status-unverified:#78350F;--status-unverified-bg:#FEF3C7;--status-unverified-border:#B45309;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#EAEAEA;color:var(--foreground);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px;line-height:1.5;padding:32px 16px}
+.sheet-title{max-width:1240px;margin:0 auto 12px;font-size:13px;color:#525252}
+.sheet-title b{color:var(--foreground)}
+section.mock{max-width:1240px;margin:0 auto 48px}
+/* frames */
+.browser{background:var(--background);border:1px solid #D4D4D4;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.chrome{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#F5F5F5;border-bottom:1px solid var(--border)}
+.dot{width:11px;height:11px;border-radius:50%;background:#D4D4D4}
+.url{flex:1;margin-left:12px;background:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 10px;font-size:12px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-header{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 24px;border-bottom:1px solid var(--border)}
+.app-header .brand{font-weight:600}
+.app-header .user{font-size:13px;color:var(--muted-foreground)}
+.phone{width:390px;max-width:100%;background:#0A0A0A;border-radius:44px;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,.15);margin:0 auto}
+.phone-screen{background:var(--background);border-radius:34px;overflow:hidden;height:800px;display:flex;flex-direction:column}
+.status-bar{display:flex;justify-content:space-between;padding:14px 26px 6px;font-size:13px;font-weight:600;flex:none}
+h2{font-size:18px;line-height:28px;font-weight:600;margin:0}
+h3{font-size:16px;font-weight:600;margin:0}
+.crumb{font-size:12px;color:var(--muted-foreground);margin:0 0 4px}
+.muted{color:var(--muted-foreground)}
+/* primitives */
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+.card.unverified{border-left:4px solid var(--status-unverified-border)}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.card-head .right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:var(--radius-sm);font:inherit;font-size:14px;font-weight:500;border:1px solid transparent;cursor:pointer;white-space:nowrap;background:var(--background);color:var(--foreground)}
+.btn svg{width:16px;height:16px}
+.btn-outline{border-color:var(--border);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.btn-ghost{border-color:transparent}
+.btn-sm{height:32px;padding:0 10px;font-size:13px}
+.toggle{border:1px solid var(--border)}
+.toggle[aria-pressed="true"]{background:var(--accent);border-color:#D4D4D4}
+.btn-link{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;color:var(--foreground);text-decoration:underline;text-underline-offset:4px;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.btn-link svg{width:14px;height:14px}
+.badge{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:2px 10px;font-size:12px;font-weight:600;line-height:16px;border:1px solid transparent;white-space:nowrap}
+.badge svg{width:12px;height:12px}
+.badge-secondary{background:var(--secondary);color:var(--foreground)}
+.badge-outline{border-color:var(--border);color:var(--foreground)}
+.badge-verified{background:var(--status-verified-bg);color:var(--status-verified)}
+.badge-unverified{background:var(--status-unverified-bg);color:var(--status-unverified)}
+.icon{width:16px;height:16px;flex:none}
+.edited{font-size:12px;color:var(--muted-foreground)}
+.front{font-weight:600;font-size:15px;margin:12px 0}
+.sep{height:1px;background:var(--border);margin:0 0 12px}
+.back{margin:0 0 16px}
+.card-foot{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.source{display:flex;align-items:center;gap:6px;font-size:13px}
+.reason{display:flex;gap:8px;align-items:flex-start;color:var(--status-unverified);font-size:14px;margin:0 0 12px}
+.reason svg{margin-top:2px}
+.pending-line{font-size:14px;color:var(--muted-foreground);margin:0 0 12px}
+/* split view */
+.split{display:flex;height:720px}
+.pane-item{flex:0 0 46%;min-width:30%;padding:24px;overflow:hidden}
+.handle{flex:none;width:1px;background:var(--border);position:relative;cursor:col-resize}
+.handle .grip{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:12px;height:16px;border:1px solid var(--border);border-radius:3px;background:var(--border);display:grid;place-items:center}
+.handle .grip svg{width:10px;height:10px;color:#525252}
+.pane-source{flex:1;min-width:30%;display:flex;flex-direction:column}
+.src-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.src-header .grp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.src-header h2{font-size:15px;line-height:24px}
+.page-bg{flex:1;background:var(--muted);padding:16px;overflow:hidden}
+/* drawn PDF page (16:9 lecture slide exported as PDF) */
+.pdf-page{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15);aspect-ratio:4/3;width:100%;padding:6% 7%;position:relative;font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;color:#1F2937}
+.pdf-page .slide-title{font-size:26px;font-weight:700;color:#1E3A5F;margin:0 0 14px;padding-bottom:8px;border-bottom:3px solid #1E3A5F}
+.pdf-page ul{margin:0;padding-left:20px;font-size:14px;line-height:1.55}
+.pdf-page li{margin-bottom:5px}
+.er{display:flex;align-items:center;gap:0;margin:14px 0 0 4px;font-size:12px}
+.ent{border:1.5px solid #1E3A5F;min-width:118px}
+.ent b{display:block;background:#1E3A5F;color:#fff;padding:2px 8px;font-size:12px}
+.ent span{display:block;padding:1px 8px}
+.rel{width:70px;height:1.5px;background:#1E3A5F;position:relative}
+.rel::before{content:"1";position:absolute;left:4px;top:-16px}
+.rel::after{content:"N";position:absolute;right:4px;top:-16px}
+.pdf-foot{position:absolute;left:7%;right:7%;bottom:4%;display:flex;justify-content:space-between;font-size:10px;color:#6B7280}
+/* text mode */
+.scroll{position:relative;flex:1;overflow:hidden;padding:16px 22px 16px 16px}
+.scroll p{margin:0 0 10px}
+.scrollbar{position:absolute;right:4px;top:8px;bottom:8px;width:6px}
+.scrollbar span{display:block;width:6px;height:38%;margin-top:6px;border-radius:999px;background:#D4D4D4}
+/* phone sheet */
+.pinned{flex:none;max-height:30%;border-bottom:1px solid var(--border);padding:12px 16px;background:var(--background)}
+.pinned .card{padding:12px}
+.pinned .front{margin:8px 0 6px;font-size:14px}
+.pinned .back{margin:0;font-size:13px}
+.sheet-header{flex:none;padding:10px 16px;border-bottom:1px solid var(--border);display:grid;gap:8px}
+.sheet-header .top{display:flex;justify-content:space-between;align-items:center}
+/* variants grid */
+.variants{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;padding:24px;max-width:1240px}
+.variants h3{font-size:15px;margin:12px 0 4px}
+.variants .def{margin:0 0 12px}
+.vlabel{font-size:12px;color:#525252;margin:0 0 6px}
+</style>
+</head>
+<body>
+
+<!-- ===================== A. Desktop split view ===================== -->
+<p class="sheet-title"><b>A · Kildevisning, desktop (≥ lg)</b> — kortet til venstre, side 12 til høyre; «Vis som tekst» er av. Håndtaket i midten endrer bredden (ingen side under 30 %).</p>
+<section class="mock">
+  <div class="browser">
+    <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160/dokumenter/uke-5-datamodellering/flashcards</span></div>
+    <div class="app-header"><span class="brand">AI Study Buddy</span><span class="user">Ingrid</span></div>
+    <div class="split">
+      <div class="pane-item">
+        <p class="crumb">IBE160 · Uke 5 – Datamodellering</p>
+        <h2 style="margin-bottom:16px">Flashcards</h2>
+        <article class="card">
+          <div class="card-head">
+            <span></span>
+            <div class="right">
+              <span class="badge badge-verified">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                Verifisert</span>
+            </div>
+          </div>
+          <p class="front">Hva er en fremmednøkkel?</p>
+          <div class="sep"></div>
+          <p class="back">Et attributt i én tabell som refererer til primærnøkkelen i en annen tabell. Den identifiserer hver rad entydig.</p>
+          <div class="card-foot">
+            <div class="source"><span class="muted">Kilde:</span>
+              <button class="btn-link" type="button" aria-label="s. 12, åpne side 12">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                s. 12</button></div>
+            <button class="btn btn-outline btn-sm" type="button">Rediger</button>
+          </div>
+        </article>
+      </div>
+
+      <div class="handle" role="separator" aria-orientation="vertical" aria-label="Endre bredde på kildevisningen" tabindex="0">
+        <span class="grip"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>
+      </div>
+
+      <div class="pane-source">
+        <div class="src-header">
+          <h2 tabindex="-1">Side 12 av 40</h2>
+          <div class="grp">
+            <button class="btn btn-outline btn-sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Forrige side</button>
+            <button class="btn btn-outline btn-sm" type="button">Neste side<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+            <button class="btn btn-sm toggle" type="button" aria-pressed="false">Vis som tekst</button>
+            <button class="btn btn-ghost btn-sm" type="button">Åpne i ny fane</button>
+            <button class="btn btn-ghost btn-sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Lukk</button>
+          </div>
+        </div>
+        <div class="page-bg">
+          <div class="pdf-page" aria-hidden="true">
+            <p class="slide-title">Fremmednøkler</p>
+            <ul>
+              <li>En fremmednøkkel er et attributt (eller flere) som refererer til primærnøkkelen i en annen tabell</li>
+              <li>Fremmednøkler sikrer referanseintegritet mellom tabellene</li>
+              <li>I en 1:N-relasjon legges fremmednøkkelen på N-siden</li>
+              <li>Kan være NULL dersom deltakelsen i relasjonen er valgfri</li>
+            </ul>
+            <div class="er">
+              <div class="ent"><b>Kunde</b><span><u>KundeNr</u></span><span>Navn</span></div>
+              <div class="rel"></div>
+              <div class="ent"><b>Ordre</b><span><u>OrdreNr</u></span><span>Dato</span><span><i>KundeNr</i> (FK)</span></div>
+            </div>
+            <div class="pdf-foot"><span>IBE160 · Uke 5 – Datamodellering</span><span>12</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== B. Phone Sheet, text mode ===================== -->
+<p class="sheet-title"><b>B · Kildevisning, mobil (&lt; lg)</b> — fullskjerms Sheet, kortet festet øverst (maks 30 %), «Vis som tekst» er på.</p>
+<section class="mock">
+  <div class="phone"><div class="phone-screen">
+    <div class="status-bar"><span>09:41</span><span>5G</span></div>
+    <div class="pinned">
+      <div class="card">
+        <div class="card-head">
+          <button class="btn-link" type="button" style="text-decoration:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="transform:rotate(90deg)"><path d="m15 18-6-6 6-6"/></svg>
+            Skjul kortet</button>
+          <span class="badge badge-verified">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+            Verifisert</span>
+        </div>
+        <p class="front">Hva er en fremmednøkkel?</p>
+        <p class="back">Et attributt i én tabell som refererer til primærnøkkelen i en annen tabell. Den identifiserer hver rad entydig.</p>
+      </div>
+    </div>
+    <div class="sheet-header" role="dialog" aria-labelledby="sheet-title">
+      <div class="top">
+        <h2 id="sheet-title" tabindex="-1" style="font-size:16px">Side 12 av 40</h2>
+        <button class="btn btn-ghost btn-sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Lukk</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-outline btn-sm" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Forrige side</button>
+        <button class="btn btn-outline btn-sm" type="button">Neste side<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+        <button class="btn btn-sm toggle" type="button" aria-pressed="true">Vis som tekst</button>
+        <button class="btn btn-ghost btn-sm" type="button">Åpne i ny fane</button>
+      </div>
+    </div>
+    <div class="scroll" lang="nb">
+      <p><b>Fremmednøkler</b></p>
+      <p>En fremmednøkkel er et attributt (eller flere) som refererer til primærnøkkelen i en annen tabell.</p>
+      <p>Fremmednøkler sikrer referanseintegritet mellom tabellene.</p>
+      <p>I en 1:N-relasjon legges fremmednøkkelen på N-siden.</p>
+      <p>Kan være NULL dersom deltakelsen i relasjonen er valgfri.</p>
+      <p>Kunde: KundeNr, Navn</p>
+      <p>Ordre: OrdreNr, Dato, KundeNr (FK)</p>
+      <p>1 N</p>
+      <p>IBE160 · Uke 5 – Datamodellering 12</p>
+      <div class="scrollbar" aria-hidden="true"><span></span></div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ===================== C. List card variants ===================== -->
+<p class="sheet-title"><b>C · Kortvarianter i en liste</b> — alle fire merkene, begrunnelse for «Ikke verifisert» og merket «Redigert av deg».</p>
+<section class="mock">
+  <div class="browser">
+    <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160/dokumenter/uke-5-datamodellering/nokkelbegreper</span></div>
+    <div class="variants">
+
+      <div>
+        <p class="vlabel">Jobben kjører (pending)</p>
+        <article class="card">
+          <div class="card-head"><span></span>
+            <div class="right"><span class="badge badge-secondary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Sjekkes</span></div></div>
+          <h3>Entitet</h3>
+          <p class="def">En ting eller et objekt vi vil lagre data om, for eksempel Kunde eller Ordre.</p>
+          <div class="source"><span class="muted">Kilde:</span>
+            <button class="btn-link" type="button" aria-label="s. 4, åpne side 4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 4</button></div>
+          <div style="margin-top:12px"><button class="btn btn-outline btn-sm" type="button">Rediger</button></div>
+        </article>
+      </div>
+
+      <div>
+        <p class="vlabel">Jobben er ferdig, elementet redigert før sjekken (pending)</p>
+        <article class="card">
+          <div class="card-head"><span></span>
+            <div class="right"><span class="edited">Redigert av deg</span><span class="badge badge-outline">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="3.5 3" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>
+              Ikke sjekket</span></div></div>
+          <h3>Attributt</h3>
+          <p class="def">En egenskap ved en entitet, for eksempel navn eller fødselsdato.</p>
+          <p class="pending-line">Redigert før sjekken ble ferdig.</p>
+          <div class="source"><span class="muted">Kilde:</span>
+            <button class="btn-link" type="button" aria-label="s. 5, åpne side 5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 5</button></div>
+          <div style="margin-top:12px"><button class="btn btn-outline btn-sm" type="button">Rediger</button></div>
+        </article>
+      </div>
+
+      <div>
+        <p class="vlabel">Sjekket mot kilden (verified)</p>
+        <article class="card">
+          <div class="card-head"><span></span>
+            <div class="right"><span class="badge badge-verified">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+              Verifisert</span></div></div>
+          <h3>Primærnøkkel</h3>
+          <p class="def">Et attributt som identifiserer hver forekomst av en entitet entydig. Det kan ikke være NULL.</p>
+          <div class="source"><span class="muted">Kilde:</span>
+            <button class="btn-link" type="button" aria-label="s. 8, åpne side 8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 8</button></div>
+          <div style="margin-top:12px"><button class="btn btn-outline btn-sm" type="button">Rediger</button></div>
+        </article>
+      </div>
+
+      <div>
+        <p class="vlabel">Sjekket, ikke støttet av kilden (unverified)</p>
+        <article class="card unverified">
+          <div class="card-head"><span></span>
+            <div class="right"><span class="badge badge-unverified">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              Ikke verifisert</span></div></div>
+          <h3>Tredje normalform (3NF)</h3>
+          <p class="def">En tabell er i 3NF når den er i 2NF og ingen attributter er transitivt avhengige av primærnøkkelen.</p>
+          <p class="reason">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            <span>Vi fant ikke dette på side 31. Sjekk kilden før du stoler på det.</span></p>
+          <div class="source"><span class="muted">Kilde:</span>
+            <button class="btn-link" type="button" aria-label="s. 31, åpne side 31"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 31</button></div>
+          <div style="margin-top:12px"><button class="btn btn-outline btn-sm" type="button">Rediger</button></div>
+        </article>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

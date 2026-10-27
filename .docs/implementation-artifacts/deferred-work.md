@@ -1,0 +1,23 @@
+# Deferred Work
+
+- source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
+  summary: Confirm that prod has email confirmation off, so prod sign-up returns a session instead of showing "Noe gikk galt".
+  evidence: maybe-false (medium if true). The base `[auth.email] enable_confirmations = false` should carry over to `[remotes.prod]`. Settled by checking the prod `config push` diff during the prod rollout.
+- source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
+  summary: Align `eslint-config-next` (starter pin 15.3.1) with next 16.4.2 and its flat config.
+  evidence: maybe-false. Starter pin, pre-existing. Lint passes, but the rules may lag the framework. Settled by upgrading in a branch and comparing lint output.
+- source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
+  summary: Point `components.json`'s empty `tailwind.config` path at `tailwind.config.ts` before the first `shadcn add`.
+  evidence: maybe-false. Starter file, pre-existing. Settled by running `npx shadcn add alert-dialog` (needed in Story 1.2) and checking that it resolves the config.
+- source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
+  summary: Use `VERCEL_PROJECT_PRODUCTION_URL` instead of `VERCEL_URL` for `metadataBase` in `app/layout.tsx`.
+  evidence: low, pre-existing starter code. Production pages advertise per-deploy hostnames in their metadata.
+- source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
+  summary: Copy refreshed or cleared auth cookies from `supabaseResponse` onto the redirect in `lib/supabase/proxy.ts`.
+  evidence: low, pre-existing starter pattern. A failed token refresh followed by a redirect keeps stale cookies, so the refresh is retried on every request.
+- source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
+  summary: Add an automated test that logout ends the session (and a follow-up `/courses` request is redirected).
+  evidence: Verification gap. No test references `LogoutButton` or `signOut`, so only the manual browser check covers it.
+- source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
+  summary: Test the server-side session check in `app/courses/page.tsx` once a Server Component render setup exists.
+  evidence: Verification gap. The page's own redirect is a second line of defence behind the proxy and is not exercised by any test.
