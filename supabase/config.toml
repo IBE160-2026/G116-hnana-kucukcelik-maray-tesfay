@@ -50,9 +50,10 @@ port = 54329
 # Configure one of the supported pooler modes: `transaction`, `session`.
 pool_mode = "transaction"
 # How many server connections to allow per user/database pair.
-default_pool_size = 20
+# 15 / 200 match what the hosted dev and prod projects use.
+default_pool_size = 15
 # Maximum number of client connections allowed.
-max_client_conn = 100
+max_client_conn = 200
 
 # [db.vault]
 # secret_key = "env(SECRET_VALUE)"
@@ -417,9 +418,9 @@ enabled = true
 # Production overrides. The top-level values above are for the dev project (local `next dev`
 # and Vercel Preview). Fill in the prod project ref when the prod project exists, then link prod
 # and run `npx supabase config push` / `db push` against it.
-# [remotes.prod]
-# project_id = "<prod-project-ref>"
-#
-# [remotes.prod.auth]
-# site_url = "https://<vercel-production-url>"
-# additional_redirect_urls = ["https://<vercel-production-url>"]
+[remotes.prod]
+project_id = "ffcmvonqpigriblgbdnd"
+
+[remotes.prod.auth]
+site_url = "https://aistudybuddy-plum.vercel.app"
+additional_redirect_urls = ["https://aistudybuddy-plum.vercel.app"]
