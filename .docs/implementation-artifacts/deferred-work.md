@@ -10,6 +10,7 @@
 - source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
   summary: Point `components.json`'s empty `tailwind.config` path at `tailwind.config.ts` before the first `shadcn add`.
   evidence: maybe-false. Starter file, pre-existing. Settled by running `npx shadcn add alert-dialog` (needed in Story 1.2) and checking that it resolves the config.
+  status: resolved 2026-10-28 (Story 1.2). `tailwind.config` now points at `tailwind.config.ts`; `npx shadcn@2.3.0 add alert-dialog dialog` resolved the config and wrote both stock components.
 - source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
   summary: Use `VERCEL_PROJECT_PRODUCTION_URL` instead of `VERCEL_URL` for `metadataBase` in `app/layout.tsx`.
   evidence: low, pre-existing starter code. Production pages advertise per-deploy hostnames in their metadata.
@@ -22,3 +23,6 @@
 - source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
   summary: Test the server-side session check in `app/courses/page.tsx` once a Server Component render setup exists.
   evidence: Verification gap. The page's own redirect is a second line of defence behind the proxy and is not exercised by any test.
+- source_spec: `.docs/implementation-artifacts/spec-1-2-opprette-og-administrere-kurs.md`
+  summary: Make the anon read test in `tests/isolation/profiles.test.ts` assert `42501` unconditionally, as `courses.test.ts` now does.
+  evidence: Pre-existing (Story 1.1). Its `if (error) … else expect(data).toEqual([])` branch also accepts an RLS-only empty result, so a dropped `revoke all … from anon` would ship undetected (found by the Story 1.2 verification-gap review, V3).

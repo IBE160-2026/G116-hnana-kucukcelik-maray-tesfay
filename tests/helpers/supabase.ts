@@ -26,6 +26,11 @@ export function userClient(): SupabaseClient<Database> {
 // Test-only admin client, used for cleanup. App code must never do this.
 const admin = createClient<Database>(url, secretKey, noSession);
 
+/** The test-only admin client (bypasses RLS), for checking cleanup. */
+export function testAdminClient(): SupabaseClient<Database> {
+  return admin;
+}
+
 /** A random address on a domain Supabase's email validator accepts. */
 export function randomEmail(prefix: string): string {
   return `${prefix}-${randomUUID()}@aistudybuddy-test.dev`;

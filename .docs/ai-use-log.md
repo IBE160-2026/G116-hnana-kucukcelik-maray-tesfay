@@ -34,3 +34,27 @@ session. Kept for the IBE160 portfolio (NFR12).
 - After code review: a third migration removes insert/delete on `profiles` from `authenticated` (rows come from the trigger and the cascade) and grants `service_role` full access; logout now shows an error instead of navigating when sign-out fails.
 
 **Still open in this story:** prod Supabase project, GitHub repo and Vercel deploy (done together with the orchestrator after review).
+
+---
+
+## 2026-10-28 — Story 1.2: Opprette og administrere kurs
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Wrote the `courses` migration (AD-2: `user_id` → `auth.users` on delete cascade, RLS with one `courses_owner_all` policy, explicit grants: `authenticated` select/insert/update/delete, `service_role` all, `anon` nothing) and checked it against dev with `supabase db push --dry-run`.
+- Built `features/courses`: zod name validation (trimmed, 1–100 chars, duplicates allowed) and Norwegian messages in `course-input.ts`, reads in `queries.ts`, the action logic in `mutations.ts` (takes a Supabase client so it can be tested with real users), thin Server Actions in `actions.ts` (`createCourse`, `renameCourse`, `deleteCourse`).
+- Turned `/courses` into the Course list (create form, rename `Dialog`, delete `AlertDialog`) and added the Course page `/courses/[courseId]` (404 for unknown, foreign or malformed ids).
+- Fixed `components.json` (`tailwind.config`) and added the stock shadcn `alert-dialog` and `dialog` components; pinned the new Radix packages exactly.
+- Wrote unit tests for name validation and Norwegian sort order (æ, ø, å after z) and an isolation test for `courses` (User B cannot read, rename, delete or insert as User A; anon gets nothing; deleting a user removes their Courses).
+
+**What I (the student) did**
+- Reviewed the spec and decided on the Course page, where rename/delete live, and the sort order.
+
+**Problems the AI hit and how they were solved**
+- Server Actions need request cookies, so they cannot run under Vitest. The logic was moved into functions that take a Supabase client; the actions only create the session client and revalidate.
+- `PostgREST` cannot sort with a Norwegian collation, so the list is sorted in code with `Intl.Collator("nb")`.
+- The shadcn CLI asks interactive questions on React 19; an `npm install --legacy-peer-deps` afterwards dropped `vite` (a peer of vitest) from the lockfile, fixed with a plain `npm install`.
+
+**Verification**
+- See the story spec's Verification section and the review. Applying the migration to dev and regenerating `database.types.ts` needed the student's approval in this session.
