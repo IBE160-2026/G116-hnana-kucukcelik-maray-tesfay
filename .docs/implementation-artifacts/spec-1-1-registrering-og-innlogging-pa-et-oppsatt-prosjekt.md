@@ -62,7 +62,7 @@ context:
 - [x] `vitest.config.ts`, `tests/isolation/profiles.test.ts` -- load `.env.local` (`loadEnv` from vite); two `persistSession:false` clients sign up random addresses on a domain Supabase's validator accepts (check on first run); positive control: A reads its own row (1 row); B: select → 0 rows, `update(...).select()` → `[]`, insert with A's `user_id` → RLS error, delete → A's row still exists; `afterAll` deletes both users with a test-only admin client from `SUPABASE_SECRET_KEY` -- FR3, AD-15
 - [x] `tests/security/client-bundle.test.ts` -- assert `.next/static` exists and has files (fail otherwise, telling to run `npm run build`); no file contains `SUPABASE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `AI_MODEL`, `sb_secret_`, or the actual secret value from env -- NFR2
 - [x] `.docs/ai-use-log.md` -- PD-1 log, first entry for this story -- NFR12
-- [ ] `vercel.json`, prod rollout -- `regions: ["arn1"]`; after dev is green: user creates `prod` project; link prod, `db push` + `config push`; push repo to GitHub; user imports it in Vercel and sets Production env vars (prod) and Preview env vars (dev); set prod `site_url` to the Vercel URL -- AD-13
+- [x] `vercel.json`, prod rollout -- `regions: ["arn1"]`; after dev is green: user creates `prod` project; link prod, `db push` + `config push`; push repo to GitHub; user imports it in Vercel and sets Production env vars (prod) and Preview env vars (dev); set prod `site_url` to the Vercel URL -- AD-13
 
 **Acceptance Criteria:**
 - Given the dev project and `.env.local`, when `npm run dev` runs, then register → `/courses` → log out → log in works in Norwegian.
