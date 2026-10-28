@@ -82,7 +82,7 @@ Pass 1 (2026-10-27). B = blind hunter, E = edge-case hunter, V = verification ga
 
 | # | Finding | Verdict | Evidence | Route |
 |---|---------|---------|----------|-------|
-| B1/E5 | Prod sign-up shows "Noe gikk galt" if prod requires email confirmation | maybe-false (medium if true) | Base `[auth.email] enable_confirmations = false`; whether `config push` to `[remotes.prod]` inherits it is settled by the prod config-push diff | defer |
+| B1/E5 | Prod sign-up shows "Noe gikk galt" if prod requires email confirmation | maybe-false (medium if true) | Base `[auth.email] enable_confirmations = false`; whether `config push` to `[remotes.prod]` inherits it is settled by the prod config-push diff | resolved |
 | B2 | ui components / database.types missing from diff | false | Files exist on disk; the orchestrator excluded them from the review diff | reject |
 | B3/E12 | `authenticated` may delete/insert its own profile row | low | Grants migration grants insert/delete; trigger is the only intended writer; direct revoke | patch |
 | B4 | No test for `anon` access to profiles | low | Revoke exists, no test; direct test addition | patch |
