@@ -3,6 +3,7 @@
 - source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
   summary: Confirm that prod has email confirmation off, so prod sign-up returns a session instead of showing "Noe gikk galt".
   evidence: maybe-false (medium if true). The base `[auth.email] enable_confirmations = false` should carry over to `[remotes.prod]`. Settled by checking the prod `config push` diff during the prod rollout.
+  status: resolved 2026-10-28 (B1/E5). It was true: prod had `enable_confirmations = true`. The prod `config push` diff showed it inheriting `false` from the base config, the push set it, and a re-check reported prod Auth up to date. Sign-up and login were verified manually on https://aistudybuddy-plum.vercel.app.
 - source_spec: `.docs/implementation-artifacts/spec-1-1-registrering-og-innlogging-pa-et-oppsatt-prosjekt.md`
   summary: Align `eslint-config-next` (starter pin 15.3.1) with next 16.4.2 and its flat config.
   evidence: maybe-false. Starter pin, pre-existing. Lint passes, but the rules may lag the framework. Settled by upgrading in a branch and comparing lint output.
