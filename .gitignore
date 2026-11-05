@@ -47,3 +47,6 @@ next-env.d.ts
 # supabase local
 supabase/.temp/
 supabase/.branches/
+
+# written by `next dev` on every start
+AGENTS.md
