@@ -76,3 +76,26 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - See the story spec's Verification section and the review. Applying the migration to dev and regenerating `database.types.ts` needs the student's approval.
+
+---
+
+## 2026-11-05 — Story 1.4: Laste opp PDF-er og få teksten hentet ut side for side
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Wrote two migrations: `documents` and `document_pages` (AD-2: `user_id` cascade, RLS with one owner policy each, explicit grants, `status` as `text` + `check`; Course → Documents → pages cascade through composite foreign keys, so a Document can only belong to a Course of the same user), and the private Storage bucket `documents` (20 MB, `application/pdf`) with owner policies on the first path segment; uploading also requires the Processing Notice acknowledgement. Checked them against dev with `supabase db push --dry-run`.
+- Built `features/documents`: the shared limits (20 MB, 150 pages, PDF only) and Norwegian messages in `limits.ts`, `registerDocumentWith` (path/Course/notice checks, PDF signature, size and page checks that delete the object, text extraction page by page with `unpdf`, status `ready` / `extraction_failed`), the thin Server Action `registerDocument`, `listDocuments`, a browser upload with one `Progress` bar per file (XMLHttpRequest to the Storage REST endpoint, because supabase-js has no upload progress), and the Document cards on the Course page.
+- Moved the gated upload area from `features/account` to `features/documents` (it composes the notice dialog), so the dependency only points from documents to account.
+- Added the stock shadcn `progress` component and pinned `unpdf@1.9.1` and `@radix-ui/react-progress` exactly.
+- Wrote unit tests for the limits and for `registerDocumentWith` with a fake client, and an isolation test against dev; test PDFs are generated in code.
+
+**What I (the student) did**
+- Reviewed and approved the spec, decided that "Last opp på nytt" is only a link to the upload page and that failed cards stay until Story 1.6's "Slett".
+
+**Problems the AI hit and how they were solved**
+- Storage keys reject æ, ø, å and spaces, so the key uses an ASCII version of the name and the original name is stored in `documents.file_name` (passed to `registerDocument` as a third argument).
+- The shadcn CLI asked an interactive React 19 question; the Radix package was installed first with an exact version, then `shadcn add progress` ran without prompting.
+
+**Verification**
+- See the story spec's Verification section and the review. The student approved applying both migrations to dev; types were regenerated and build, lint and all tests pass.

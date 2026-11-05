@@ -35,6 +35,82 @@ export type Database = {
         }
         Relationships: []
       }
+      document_pages: {
+        Row: {
+          document_id: string
+          id: string
+          page_number: number
+          text: string
+          user_id: string
+        }
+        Insert: {
+          document_id: string
+          id?: string
+          page_number: number
+          text?: string
+          user_id: string
+        }
+        Update: {
+          document_id?: string
+          id?: string
+          page_number?: number
+          text?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_pages_document_owner_fkey"
+            columns: ["document_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      documents: {
+        Row: {
+          course_id: string
+          created_at: string
+          file_name: string
+          id: string
+          page_count: number | null
+          size_bytes: number
+          status: string
+          storage_path: string
+          user_id: string
+        }
+        Insert: {
+          course_id: string
+          created_at?: string
+          file_name: string
+          id?: string
+          page_count?: number | null
+          size_bytes: number
+          status?: string
+          storage_path: string
+          user_id: string
+        }
+        Update: {
+          course_id?: string
+          created_at?: string
+          file_name?: string
+          id?: string
+          page_count?: number | null
+          size_bytes?: number
+          status?: string
+          storage_path?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "documents_course_owner_fkey"
+            columns: ["course_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string

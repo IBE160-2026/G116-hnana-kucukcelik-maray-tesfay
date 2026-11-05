@@ -1,0 +1,367 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { acknowledgeNoticeWith } from "@/features/account/notice";
+import { createCourseWith, deleteCourseWith } from "@/features/courses/mutations";
+import type { Course } from "@/features/courses/course-input";
+import {
+  BUCKET,
+  MESSAGE_GENERIC,
+  MESSAGE_NOT_FOUND,
+  buildStoragePath,
+} from "@/features/documents/document-input";
+import { messageTooManyPages } from "@/features/documents/limits";
+import { listDocuments } from "@/features/documents/queries";
+import { registerDocumentWith } from "@/features/documents/register";
+import { makeNumberedPdf } from "../helpers/pdf";
+import {
+  deleteTestUsers,
+  signUpRandomUser,
+  testAdminClient,
+  userClient,
+  type TestUser,
+} from "../helpers/supabase";
+
+// Isolation test for public.documents, public.document_pages and the
+// "documents" Storage bucket (FR3, FR6, FR7, FR8, AD-15), with real users on
+// dev: A uploads and registers a PDF; B cannot read or write A's Documents,
+// pages or Storage object; anon gets nothing; an unacknowledged user cannot
+// upload; deleting the Course removes its rows.
+
+const created: string[] = [];
+const uploadedPaths: string[] = [];
+let userA: TestUser;
+let userB: TestUser;
+let courseA: Course;
+let documentIdA: string;
+let secondDocumentIdA: string;
+// Documents in course A once the positive-control tests have run.
+const COURSE_A_DOCUMENTS = 2;
+let pathA: string;
+
+const PAGES = 4;
+
+async function upload(user: TestUser, bytes: Uint8Array, name = "uke5.pdf") {
+  const documentId = randomUUID();
+  const path = buildStoragePath(user.id, documentId, name);
+  const { error } = await user.client.storage
+    .from(BUCKET)
+    .upload(path, bytes, { contentType: "application/pdf", upsert: false });
+  if (!error) uploadedPaths.push(path);
+  return { documentId, path, error };
+}
+
+beforeAll(async () => {
+  userA = await signUpRandomUser("documents");
+  created.push(userA.id);
+  userB = await signUpRandomUser("documents");
+  created.push(userB.id);
+  for (const user of [userA, userB]) {
+    const ack = await acknowledgeNoticeWith(user.client);
+    if (!ack.ok) throw new Error(`acknowledge failed: ${ack.error}`);
+  }
+
+  const course = await createCourseWith(userA.client, { name: "IBE160" });
+  if (!course.ok) throw new Error(`createCourse failed: ${course.error}`);
+  courseA = course.data;
+
+  const uploaded = await upload(userA, makeNumberedPdf(PAGES));
+  if (uploaded.error) throw new Error(`upload failed: ${uploaded.error.message}`);
+  documentIdA = uploaded.documentId;
+  pathA = uploaded.path;
+});
+
+afterAll(async () => {
+  // Storage objects are not removed by deleting the user (Story 1.6 adds
+  // cleanup in the app); remove the test's own objects with the test admin.
+  if (uploadedPaths.length > 0) {
+    await testAdminClient().storage.from(BUCKET).remove(uploadedPaths);
+  }
+  await deleteTestUsers(created);
+});
+
+describe("documents: owner (positive control)", () => {
+  it("A registers the upload: ready, with pages 1..N", async () => {
+    const result = await registerDocumentWith(userA.client, {
+      courseId: courseA.id,
+      storagePath: pathA,
+      fileName: "Uke 5 – økonomi.pdf",
+    });
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        id: documentIdA,
+        fileName: "Uke 5 – økonomi.pdf",
+        status: "ready",
+        pageCount: PAGES,
+      },
+    });
+
+    const { data: pages, error } = await userA.client
+      .from("document_pages")
+      .select("page_number, text, user_id")
+      .eq("document_id", documentIdA)
+      .order("page_number");
+    expect(error).toBeNull();
+    expect(pages?.map((p) => p.page_number)).toEqual([1, 2, 3, 4]);
+    expect(pages?.map((p) => p.text)).toEqual([
+      "Side 1",
+      "Side 2",
+      "Side 3",
+      "Side 4",
+    ]);
+    expect(pages?.every((p) => p.user_id === userA.id)).toBe(true);
+  });
+
+  it("A sees the Course's Documents, newest first", async () => {
+    // A second Document, registered after the first.
+    const second = await upload(userA, makeNumberedPdf(1), "uke6.pdf");
+    expect(second.error).toBeNull();
+    const registered = await registerDocumentWith(userA.client, {
+      courseId: courseA.id,
+      storagePath: second.path,
+      fileName: "uke6.pdf",
+    });
+    expect(registered.ok).toBe(true);
+    secondDocumentIdA = second.documentId;
+
+    const list = await listDocuments(userA.client, courseA.id);
+    expect(list.map((d) => d.id)).toEqual([secondDocumentIdA, documentIdA]);
+    expect(list[1]).toMatchObject({
+      id: documentIdA,
+      course_id: courseA.id,
+      file_name: "Uke 5 – økonomi.pdf",
+      page_count: PAGES,
+      status: "ready",
+    });
+  });
+
+  it("registering the same path again is refused", async () => {
+    expect(
+      await registerDocumentWith(userA.client, {
+        courseId: courseA.id,
+        storagePath: pathA,
+        fileName: "igjen.pdf",
+      }),
+    ).toEqual({ ok: false, error: MESSAGE_GENERIC });
+    // The object is still there.
+    const { error } = await userA.client.storage.from(BUCKET).download(pathA);
+    expect(error).toBeNull();
+  });
+
+  it("a PDF over 150 pages is refused, its object deleted and no row kept", async () => {
+    const uploaded = await upload(userA, makeNumberedPdf(151), "lang.pdf");
+    expect(uploaded.error).toBeNull();
+    expect(
+      await registerDocumentWith(userA.client, {
+        courseId: courseA.id,
+        storagePath: uploaded.path,
+        fileName: "lang.pdf",
+      }),
+    ).toEqual({ ok: false, error: messageTooManyPages(151) });
+    const { data } = await userA.client.storage
+      .from(BUCKET)
+      .list(`${userA.id}/${uploaded.documentId}`);
+    expect(data ?? []).toEqual([]);
+    const rows = await userA.client
+      .from("documents")
+      .select("id")
+      .eq("id", uploaded.documentId);
+    expect(rows.data).toEqual([]);
+  });
+
+  it("the database rejects an unknown status", async () => {
+    const { error } = await userA.client
+      .from("documents")
+      .update({ status: "done" })
+      .eq("id", documentIdA);
+    expect(error?.code).toBe("23514");
+  });
+});
+
+describe("documents: user B against user A's data", () => {
+  it("B cannot list or select A's Documents", async () => {
+    expect(await listDocuments(userB.client, courseA.id)).toEqual([]);
+    const { data, error } = await userB.client
+      .from("documents")
+      .select("id")
+      .eq("id", documentIdA);
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it("B cannot select A's pages", async () => {
+    const { data, error } = await userB.client
+      .from("document_pages")
+      .select("id")
+      .eq("document_id", documentIdA);
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it("B cannot read or list A's Storage object", async () => {
+    const download = await userB.client.storage.from(BUCKET).download(pathA);
+    expect(download.data).toBeNull();
+    expect(download.error).not.toBeNull();
+    const list = await userB.client.storage
+      .from(BUCKET)
+      .list(`${userA.id}/${documentIdA}`);
+    expect(list.data ?? []).toEqual([]);
+  });
+
+  it("B cannot upload under A's prefix", async () => {
+    const path = buildStoragePath(userA.id, randomUUID(), "falsk.pdf");
+    const { error } = await userB.client.storage
+      .from(BUCKET)
+      .upload(path, makeNumberedPdf(1), { contentType: "application/pdf" });
+    expect(error).not.toBeNull();
+    if (!error) uploadedPaths.push(path);
+  });
+
+  it("B cannot delete A's Storage object", async () => {
+    await userB.client.storage.from(BUCKET).remove([pathA]);
+    const { error } = await userA.client.storage.from(BUCKET).download(pathA);
+    expect(error).toBeNull();
+  });
+
+  it("B cannot register A's path, and nothing is written", async () => {
+    expect(
+      await registerDocumentWith(userB.client, {
+        courseId: courseA.id,
+        storagePath: pathA,
+        fileName: "stjålet.pdf",
+      }),
+    ).toEqual({ ok: false, error: MESSAGE_GENERIC });
+    const { error } = await userA.client.storage.from(BUCKET).download(pathA);
+    expect(error).toBeNull();
+  });
+
+  it("B cannot register a file into A's Course", async () => {
+    const uploaded = await upload(userB, makeNumberedPdf(1));
+    expect(uploaded.error).toBeNull();
+    expect(
+      await registerDocumentWith(userB.client, {
+        courseId: courseA.id,
+        storagePath: uploaded.path,
+        fileName: "inn.pdf",
+      }),
+    ).toEqual({ ok: false, error: MESSAGE_NOT_FOUND });
+    expect(await listDocuments(userA.client, courseA.id)).toHaveLength(
+      COURSE_A_DOCUMENTS,
+    );
+  });
+
+  it("B cannot insert a Document row into A's Course or as A", async () => {
+    const id = randomUUID();
+    for (const row of [
+      { user_id: userB.id, path: `${userB.id}/${id}/x.pdf` },
+      { user_id: userA.id, path: `${userA.id}/${id}/x.pdf` },
+    ]) {
+      const { error } = await userB.client.from("documents").insert({
+        id,
+        user_id: row.user_id,
+        course_id: courseA.id,
+        file_name: "x.pdf",
+        storage_path: row.path,
+        size_bytes: 10,
+      });
+      expect(error).not.toBeNull();
+    }
+    expect(await listDocuments(userA.client, courseA.id)).toHaveLength(
+      COURSE_A_DOCUMENTS,
+    );
+  });
+
+  it("B cannot add pages to or change A's Document", async () => {
+    const insert = await userB.client.from("document_pages").insert({
+      user_id: userB.id,
+      document_id: documentIdA,
+      page_number: 99,
+      text: "falsk",
+    });
+    expect(insert.error).not.toBeNull();
+
+    const update = await userB.client
+      .from("documents")
+      .update({ status: "extraction_failed" })
+      .eq("id", documentIdA)
+      .select();
+    expect(update.error).toBeNull();
+    expect(update.data).toEqual([]);
+
+    const remove = await userB.client
+      .from("document_pages")
+      .delete()
+      .eq("document_id", documentIdA)
+      .select();
+    expect(remove.error).toBeNull();
+    expect(remove.data).toEqual([]);
+
+    const list = await listDocuments(userA.client, courseA.id);
+    expect(list.find((d) => d.id === documentIdA)?.status).toBe("ready");
+  });
+});
+
+describe("documents without a session (anon)", () => {
+  it("anon cannot read Documents or pages", async () => {
+    const anon = userClient();
+    for (const table of ["documents", "document_pages"] as const) {
+      const { data, error } = await anon.from(table).select("id");
+      expect(error?.code).toBe("42501");
+      expect(data).toBeNull();
+    }
+  });
+
+  it("anon cannot read or upload Storage objects", async () => {
+    const anon = userClient();
+    const download = await anon.storage.from(BUCKET).download(pathA);
+    expect(download.data).toBeNull();
+    const path = buildStoragePath(userA.id, randomUUID(), "anon.pdf");
+    const { error } = await anon.storage
+      .from(BUCKET)
+      .upload(path, makeNumberedPdf(1), { contentType: "application/pdf" });
+    expect(error).not.toBeNull();
+    if (!error) uploadedPaths.push(path);
+  });
+});
+
+describe("documents: Processing Notice gate in Storage", () => {
+  it("an unacknowledged user cannot upload, even under their own prefix", async () => {
+    const userC = await signUpRandomUser("documents");
+    created.push(userC.id);
+    const uploaded = await upload(userC, makeNumberedPdf(1));
+    expect(uploaded.error).not.toBeNull();
+  });
+});
+
+describe("documents cascade", () => {
+  it("deleting the Course removes its Documents and pages", async () => {
+    const course = await createCourseWith(userA.client, { name: "Slettes" });
+    if (!course.ok) throw new Error(course.error);
+    const uploaded = await upload(userA, makeNumberedPdf(2));
+    expect(uploaded.error).toBeNull();
+    const registered = await registerDocumentWith(userA.client, {
+      courseId: course.data.id,
+      storagePath: uploaded.path,
+      fileName: "slettes.pdf",
+    });
+    expect(registered.ok).toBe(true);
+
+    expect(await deleteCourseWith(userA.client, { id: course.data.id })).toEqual(
+      { ok: true, data: { id: course.data.id } },
+    );
+
+    const admin = testAdminClient();
+    const docs = await admin
+      .from("documents")
+      .select("id")
+      .eq("id", uploaded.documentId);
+    expect(docs.error).toBeNull();
+    expect(docs.data).toEqual([]);
+    const pages = await admin
+      .from("document_pages")
+      .select("id")
+      .eq("document_id", uploaded.documentId);
+    expect(pages.error).toBeNull();
+    expect(pages.data).toEqual([]);
+  });
+});

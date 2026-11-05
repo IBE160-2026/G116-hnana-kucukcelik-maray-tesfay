@@ -1,6 +1,7 @@
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { getCourse } from "@/features/courses";
+import { DocumentList, listDocuments } from "@/features/documents";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -20,13 +21,15 @@ async function CourseContent({ params }: { params: Params }) {
   const course = await getCourse(supabase, courseId);
   if (!course) notFound();
 
+  const documents = await listDocuments(supabase, course.id);
+
   return (
     <>
       <h1 className="break-words text-2xl font-bold">{course.name}</h1>
       <Button asChild className="self-start">
         <Link href={`/courses/${course.id}/upload`}>Last opp</Link>
       </Button>
-      <p className="text-muted-foreground">Ingen dokumenter ennå.</p>
+      <DocumentList courseId={course.id} documents={documents} />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { AppHeader } from "@/components/app-header";
-import { UploadArea, getNoticeAck } from "@/features/account";
+import { getNoticeAck } from "@/features/account";
 import { getCourse } from "@/features/courses";
+import { UploadArea } from "@/features/documents";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -22,6 +23,9 @@ async function UploadContent({ params }: { params: Params }) {
   if (!course) notFound();
 
   const acknowledgedAt = await getNoticeAck(supabase);
+  // The browser builds Storage keys under this prefix (<user_id>/…); the
+  // Storage policies and registerDocument check it again.
+  const userId = data.claims.sub;
 
   return (
     <>
@@ -34,7 +38,11 @@ async function UploadContent({ params }: { params: Params }) {
       <h1 className="break-words text-2xl font-bold">
         Last opp pensum for kurset {course.name}
       </h1>
-      <UploadArea acknowledged={acknowledgedAt !== null} />
+      <UploadArea
+        acknowledged={acknowledgedAt !== null}
+        courseId={course.id}
+        userId={userId}
+      />
     </>
   );
 }

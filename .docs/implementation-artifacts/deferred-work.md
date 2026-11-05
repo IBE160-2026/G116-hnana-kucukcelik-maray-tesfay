@@ -29,3 +29,9 @@
 - source_spec: `.docs/implementation-artifacts/spec-1-3-varsel-om-databehandling.md`
   summary: Add a component/page test harness (e.g. React Testing Library + jsdom) and render tests for `UploadArea` / `NoticeDialog` (acknowledged true/false, auto-open, "Lukk") and the Course pages' `notFound()`.
   evidence: medium. The UI side of FR8 can regress without a failing test (flipping `acknowledged` keeps all tests green, V1 in the Story 1.3 review); tests run under node with no DOM library. Same gap as Story 1.2's B14.
+- source_spec: `.docs/implementation-artifacts/spec-1-4-laste-opp-pdf.md`
+  summary: Recover Documents stuck in `extracting` (failed final update, function stop or timeout) and set an explicit `maxDuration` for the upload route's Server Action.
+  evidence: medium (timeout part unverified). Nothing resets the status, so the card shows "Leser filen …" forever and cannot be deleted before Story 1.6. Settle the timeout part by registering a 150-page PDF on Vercel and timing `registerDocument`.
+- source_spec: `.docs/implementation-artifacts/spec-1-4-laste-opp-pdf.md`
+  summary: Remove Storage objects that never got a `documents` row (retry after a failed register uploads under a new path; leaving the page between upload and register) and objects of deleted users.
+  evidence: low. Invisible to the student but leaks Storage under their prefix; fits Story 1.6's Storage cleanup (e.g. a sweep of unregistered objects older than a day).
