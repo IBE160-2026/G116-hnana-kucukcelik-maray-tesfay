@@ -58,3 +58,21 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - See the story spec's Verification section and the review. Applying the migration to dev and regenerating `database.types.ts` needed the student's approval in this session.
+
+---
+
+## 2026-11-05 — Story 1.3: Varsel om databehandling før første opplasting
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Wrote a migration that adds the nullable `profiles.processing_notice_ack_at timestamptz` (existing RLS and grants already cover it).
+- Built `features/account`: the decided notice text and Norwegian messages, `acknowledgeNoticeWith` (sets the time once, server time; acknowledging again keeps the first time), `getNoticeAck`, and the shared gate `requireNoticeAck()` that later upload, generation and Q&A actions call. The thin Server Action `acknowledgeProcessingNotice` revalidates on success and never throws.
+- Added the upload page `/courses/[courseId]/upload` (reached from a new "Last opp" button on the Course page; 404 for unknown or foreign Courses) with a dropzone shell: disabled at 50% opacity with "Du må lese om databehandling før du kan laste opp." until the notice is acknowledged, then "Velg filer" with "Opplasting kommer snart.". The "Om databehandling" `Dialog` opens by itself on the first visit and can be reopened from a link.
+- Wrote an isolation test (null on a new user, gate refuses/allows, first time kept, User B can neither read nor set User A's acknowledgement, no session → log in again) and unit tests for the action's failure paths.
+
+**What I (the student) did**
+- Decided the final notice text after checking Anthropic's terms (no training on API data, 30-day retention), the separate upload route and that the dropzone is only a shell until Story 1.4.
+
+**Verification**
+- See the story spec's Verification section and the review. Applying the migration to dev and regenerating `database.types.ts` needs the student's approval.

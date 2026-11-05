@@ -38,14 +38,17 @@ export type Database = {
       profiles: {
         Row: {
           created_at: string
+          processing_notice_ack_at: string | null
           user_id: string
         }
         Insert: {
           created_at?: string
+          processing_notice_ack_at?: string | null
           user_id: string
         }
         Update: {
           created_at?: string
+          processing_notice_ack_at?: string | null
           user_id?: string
         }
         Relationships: []

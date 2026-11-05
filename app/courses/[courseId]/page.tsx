@@ -1,4 +1,5 @@
 import { AppHeader } from "@/components/app-header";
+import { Button } from "@/components/ui/button";
 import { getCourse } from "@/features/courses";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
@@ -22,6 +23,9 @@ async function CourseContent({ params }: { params: Params }) {
   return (
     <>
       <h1 className="break-words text-2xl font-bold">{course.name}</h1>
+      <Button asChild className="self-start">
+        <Link href={`/courses/${course.id}/upload`}>Last opp</Link>
+      </Button>
       <p className="text-muted-foreground">Ingen dokumenter ennå.</p>
     </>
   );

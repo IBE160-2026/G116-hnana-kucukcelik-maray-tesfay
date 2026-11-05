@@ -26,3 +26,6 @@
 - source_spec: `.docs/implementation-artifacts/spec-1-2-opprette-og-administrere-kurs.md`
   summary: Make the anon read test in `tests/isolation/profiles.test.ts` assert `42501` unconditionally, as `courses.test.ts` now does.
   evidence: Pre-existing (Story 1.1). Its `if (error) … else expect(data).toEqual([])` branch also accepts an RLS-only empty result, so a dropped `revoke all … from anon` would ship undetected (found by the Story 1.2 verification-gap review, V3).
+- source_spec: `.docs/implementation-artifacts/spec-1-3-varsel-om-databehandling.md`
+  summary: Add a component/page test harness (e.g. React Testing Library + jsdom) and render tests for `UploadArea` / `NoticeDialog` (acknowledged true/false, auto-open, "Lukk") and the Course pages' `notFound()`.
+  evidence: medium. The UI side of FR8 can regress without a failing test (flipping `acknowledged` keeps all tests green, V1 in the Story 1.3 review); tests run under node with no DOM library. Same gap as Story 1.2's B14.
