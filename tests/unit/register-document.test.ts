@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   makeCorruptPdf,
   makeNumberedPdf,
+  makeScannedPdf,
+  makeTextPdf,
+  numberedPageText,
 } from "../helpers/pdf";
 
 // registerDocumentWith (features/documents/register.ts) with a fake Supabase
 // client, and the registerDocument Server Action wrapper: path/Course
-// checks, the notice gate, the limits (which delete the object), extraction
-// and error mapping. The real database is covered by
+// checks, the notice gate, the type and limits (which delete the object),
+// PDF and .txt/.md extraction, the scanned rule, the language and error
+// mapping. The real database is covered by
 // tests/isolation/documents.test.ts.
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -21,8 +25,13 @@ const { cleanText, registerDocumentWith } = await import(
 const { registerDocument } = await import("@/features/documents/actions");
 const { MESSAGE_GENERIC, MESSAGE_NOT_FOUND, MESSAGE_SESSION_GONE } =
   await import("@/features/documents/document-input");
-const { MESSAGE_ONLY_PDF, UPLOAD_LIMITS, messageTooBig, messageTooManyPages } =
-  await import("@/features/documents/limits");
+const {
+  MESSAGE_EMPTY_FILE,
+  MESSAGE_UNSUPPORTED_TYPE,
+  UPLOAD_LIMITS,
+  messageTooBig,
+  messageTooManyPages,
+} = await import("@/features/documents/limits");
 const { MESSAGE_NOTICE_REQUIRED } = await import("@/features/account/notice");
 
 const USER_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -193,12 +202,12 @@ describe("registerDocumentWith: happy path", () => {
       (w) => w.values as { page_number: number; text: string; user_id: string }[],
     );
     expect(pages.map((p) => p.page_number)).toEqual([1, 2, 3]);
-    expect(pages.map((p) => p.text)).toEqual(["Side 1", "Side 2", "Side 3"]);
+    expect(pages.map((p) => p.text)).toEqual([1, 2, 3].map(numberedPageText));
     expect(pages.every((p) => p.user_id === USER_ID)).toBe(true);
     expect(fake.writes.at(-1)).toEqual({
       table: "documents",
       op: "update",
-      values: { status: "ready", page_count: 3 },
+      values: { status: "ready", page_count: 3, detected_language: "nb" },
       filters: [["id", DOCUMENT_ID]],
     });
     expect(fake.removed).toEqual([]);
@@ -340,13 +349,13 @@ describe("registerDocumentWith: limits delete the object and keep no row", () =>
     expect(fake.writes).toEqual([]);
   });
 
-  it("a file that is not a PDF is refused as PDF-only", async () => {
+  it("a .pdf that is not a PDF is refused with the type message", async () => {
     const fake = fakeClient({
       file: new TextEncoder().encode("PK\u0003\u0004 not a pdf"),
     });
     expect(await registerDocumentWith(fake.client, input())).toEqual({
       ok: false,
-      error: MESSAGE_ONLY_PDF,
+      error: MESSAGE_UNSUPPORTED_TYPE,
     });
     expect(fake.removed).toEqual([[PATH]]);
     expect(fake.writes).toEqual([]);
@@ -453,6 +462,248 @@ describe("registerDocumentWith: extraction and database errors", () => {
     expect(await registerDocumentWith(fake.client, input())).toEqual({
       ok: false,
       error: MESSAGE_GENERIC,
+    });
+  });
+});
+
+describe("registerDocumentWith: .txt and .md files", () => {
+  const TXT_PATH = `${USER_ID}/${DOCUMENT_ID}/notater.txt`;
+  const MD_PATH = `${USER_ID}/${DOCUMENT_ID}/uke5.md`;
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const textInput = (path = TXT_PATH, fileName = "Notater.txt") =>
+    input({ storagePath: path, fileName });
+  const pageRows = (writes: Write[]) =>
+    inserts(writes, "document_pages").flatMap(
+      (w) => w.values as { page_number: number; text: string; user_id: string }[],
+    );
+  /** Norwegian prose: 10 characters per word group. */
+  const norwegian = (chars: number) => "det er og ".repeat(chars / 10);
+
+  it("a 7000-character .txt is ready with 3 pages, nothing lost", async () => {
+    const text = norwegian(7000);
+    const fake = fakeClient({ file: encode(text) });
+    const result = await registerDocumentWith(fake.client, textInput());
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        id: DOCUMENT_ID,
+        fileName: "Notater.txt",
+        status: "ready",
+        pageCount: 3,
+      },
+    });
+    const [doc] = inserts(fake.writes, "documents");
+    expect(doc.values).toMatchObject({
+      storage_path: TXT_PATH,
+      page_count: 3,
+      status: "extracting",
+    });
+    const pages = pageRows(fake.writes);
+    expect(pages.map((p) => p.page_number)).toEqual([1, 2, 3]);
+    expect(pages.every((p) => p.text.length <= 3000)).toBe(true);
+    expect(pages.every((p) => p.user_id === USER_ID)).toBe(true);
+    expect(pages.map((p) => p.text).join("")).toBe(text);
+    expect(fake.writes.at(-1)).toEqual({
+      table: "documents",
+      op: "update",
+      values: { status: "ready", page_count: 3, detected_language: "nb" },
+      filters: [["id", DOCUMENT_ID]],
+    });
+    expect(fake.removed).toEqual([]);
+  });
+
+  it("a .md is stored as written and its English language recorded", async () => {
+    const text =
+      "# Week 5\n\n## Data modelling\n\nAn entity is something that we want to store information about, and it has attributes.\n";
+    const fake = fakeClient({ file: encode(text) });
+    const result = await registerDocumentWith(
+      fake.client,
+      textInput(MD_PATH, "Uke 5.md"),
+    );
+    expect(result.ok && result.data).toMatchObject({
+      status: "ready",
+      pageCount: 1,
+    });
+    expect(pageRows(fake.writes)).toEqual([
+      { user_id: USER_ID, document_id: DOCUMENT_ID, page_number: 1, text },
+    ]);
+    expect(fake.writes.at(-1)?.values).toEqual({
+      status: "ready",
+      page_count: 1,
+      detected_language: "en",
+    });
+  });
+
+  it("a UTF-8 BOM is dropped and æøå kept", async () => {
+    const fake = fakeClient({
+      file: encode("\uFEFFÆrlig talt: økonomi og årsregnskap er gøy."),
+    });
+    await registerDocumentWith(fake.client, textInput());
+    expect(pageRows(fake.writes).map((p) => p.text)).toEqual([
+      "Ærlig talt: økonomi og årsregnskap er gøy.",
+    ]);
+  });
+
+  it("whitespace only ends as extraction_failed with no pages", async () => {
+    const fake = fakeClient({ file: encode("  \n\n\t  \n") });
+    expect(await registerDocumentWith(fake.client, textInput())).toEqual({
+      ok: true,
+      data: {
+        id: DOCUMENT_ID,
+        fileName: "Notater.txt",
+        status: "extraction_failed",
+        pageCount: null,
+      },
+    });
+    expect(inserts(fake.writes, "documents")[0].values).toMatchObject({
+      page_count: null,
+    });
+    expect(inserts(fake.writes, "document_pages")).toEqual([]);
+    expect(fake.writes.at(-1)?.values).toEqual({ status: "extraction_failed" });
+    expect(fake.removed).toEqual([]);
+  });
+
+  it("invalid UTF-8 ends as extraction_failed with no pages", async () => {
+    const bytes = new Uint8Array([0x48, 0x65, 0x69, 0xc3, 0x28, 0xff, 0xfe]);
+    const fake = fakeClient({ file: bytes });
+    const result = await registerDocumentWith(fake.client, textInput());
+    expect(result.ok && result.data.status).toBe("extraction_failed");
+    expect(inserts(fake.writes, "document_pages")).toEqual([]);
+    expect(fake.removed).toEqual([]);
+  });
+
+  it("a text needing more than 150 segments is refused and its object deleted", async () => {
+    const fake = fakeClient({ file: encode(norwegian(180 * 3000)) });
+    expect(await registerDocumentWith(fake.client, textInput())).toEqual({
+      ok: false,
+      error: messageTooManyPages(180),
+    });
+    expect(messageTooManyPages(180)).toContain("150 sider");
+    expect(fake.removed).toEqual([[TXT_PATH]]);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("a .txt with a PDF inside is refused with the type message", async () => {
+    const fake = fakeClient({ file: makeNumberedPdf(1) });
+    expect(await registerDocumentWith(fake.client, textInput())).toEqual({
+      ok: false,
+      error: MESSAGE_UNSUPPORTED_TYPE,
+    });
+    expect(fake.removed).toEqual([[TXT_PATH]]);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("an empty text file is refused as empty", async () => {
+    const fake = fakeClient({ file: new Uint8Array() });
+    expect(await registerDocumentWith(fake.client, textInput())).toEqual({
+      ok: false,
+      error: MESSAGE_EMPTY_FILE,
+    });
+    expect(fake.removed).toEqual([[TXT_PATH]]);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("a .md over 20 MB names the size limit", async () => {
+    const big = new Uint8Array(UPLOAD_LIMITS.maxBytes + 1).fill(0x61);
+    const fake = fakeClient({ file: big });
+    expect(
+      await registerDocumentWith(fake.client, textInput(MD_PATH, "stor.md")),
+    ).toEqual({ ok: false, error: messageTooBig(big.byteLength) });
+    expect(fake.removed).toEqual([[MD_PATH]]);
+  });
+});
+
+describe("registerDocumentWith: scanned PDFs and language", () => {
+  it("10 pages with 8 without text end as unsupported_scanned, no pages", async () => {
+    const fake = fakeClient({ file: makeScannedPdf(10, 8) });
+    expect(await registerDocumentWith(fake.client, input())).toEqual({
+      ok: true,
+      data: {
+        id: DOCUMENT_ID,
+        fileName: "Uke 5 – økonomi.pdf",
+        status: "unsupported_scanned",
+        pageCount: 10,
+      },
+    });
+    expect(inserts(fake.writes, "document_pages")).toEqual([]);
+    expect(fake.writes.at(-1)).toEqual({
+      table: "documents",
+      op: "update",
+      values: { status: "unsupported_scanned" },
+      filters: [["id", DOCUMENT_ID]],
+    });
+    expect(fake.removed).toEqual([]);
+  });
+
+  it("pages with fewer than 20 non-whitespace characters count as without text", async () => {
+    const fake = fakeClient({
+      file: makeTextPdf(["Side 1", "Side 2", numberedPageText(3)]),
+    });
+    const result = await registerDocumentWith(fake.client, input());
+    expect(result.ok && result.data.status).toBe("unsupported_scanned");
+  });
+
+  it("10 pages with 3 without text are ready with 10 pages", async () => {
+    const fake = fakeClient({ file: makeScannedPdf(10, 3) });
+    const result = await registerDocumentWith(fake.client, input());
+    expect(result.ok && result.data).toMatchObject({
+      status: "ready",
+      pageCount: 10,
+    });
+    expect(
+      inserts(fake.writes, "document_pages").flatMap((w) => w.values as unknown[]),
+    ).toHaveLength(10);
+  });
+
+  it("exactly half the pages without text is still ready", async () => {
+    const fake = fakeClient({ file: makeScannedPdf(4, 2) });
+    const result = await registerDocumentWith(fake.client, input());
+    expect(result.ok && result.data.status).toBe("ready");
+  });
+
+  it("a failed scanned status update is generic", async () => {
+    const fake = fakeClient({ file: makeScannedPdf(10, 8), failUpdate: true });
+    expect(await registerDocumentWith(fake.client, input())).toEqual({
+      ok: false,
+      error: MESSAGE_GENERIC,
+    });
+  });
+
+  it("a PDF with no pages ends as extraction_failed, no pages", async () => {
+    const fake = fakeClient({ file: makeTextPdf([]) });
+    expect(await registerDocumentWith(fake.client, input())).toEqual({
+      ok: true,
+      data: {
+        id: DOCUMENT_ID,
+        fileName: "Uke 5 – økonomi.pdf",
+        status: "extraction_failed",
+        pageCount: 0,
+      },
+    });
+    expect(inserts(fake.writes, "document_pages")).toEqual([]);
+    expect(fake.writes.at(-1)?.values).toEqual({ status: "extraction_failed" });
+    expect(fake.removed).toEqual([]);
+  });
+
+  it("an empty .pdf is refused as empty and its object deleted", async () => {
+    const fake = fakeClient({ file: new Uint8Array() });
+    expect(await registerDocumentWith(fake.client, input())).toEqual({
+      ok: false,
+      error: MESSAGE_EMPTY_FILE,
+    });
+    expect(fake.removed).toEqual([[PATH]]);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("an English PDF is stored as en", async () => {
+    const page =
+      "This is the summary of the lecture, and it is about how we model data.";
+    const fake = fakeClient({ file: makeTextPdf([page, page]) });
+    await registerDocumentWith(fake.client, input());
+    expect(fake.writes.at(-1)?.values).toEqual({
+      status: "ready",
+      page_count: 2,
+      detected_language: "en",
     });
   });
 });

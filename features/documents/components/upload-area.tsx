@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useEffect, useId, useRef, useState } from "react";
 import { registerDocument } from "../actions";
 import {
+  MESSAGE_SCANNED,
   buildStoragePath,
   formatPageCount,
   type DocumentStatus,
@@ -41,7 +42,7 @@ type Item = {
 /**
  * The upload dropzone (FR6, FR7, UX-DR8) behind the Processing Notice (FR8,
  * UX-DR9). Disabled until the student has acknowledged the notice. Each
- * picked or dropped PDF is checked in the browser, uploaded straight to
+ * picked or dropped PDF, .txt or .md file is checked in the browser, uploaded straight to
  * Storage with its own progress bar, then registered on the server, which
  * checks the page limit and extracts the text.
  */
@@ -206,7 +207,7 @@ export function UploadArea({
       {/* Outside the dimmed Card so the explanation keeps full contrast. */}
       <p id={lineId} className="text-sm text-muted-foreground">
         {isAcknowledged
-          ? `Eller dra filene hit. Maks ${UPLOAD_LIMITS.maxMegabytes} MB og ${UPLOAD_LIMITS.maxPages} sider per fil.`
+          ? `Eller dra filene hit. PDF, .txt eller .md, maks ${UPLOAD_LIMITS.maxMegabytes} MB og ${UPLOAD_LIMITS.maxPages} sider per fil.`
           : MESSAGE_NOTICE_REQUIRED}
       </p>
       <ul
@@ -277,6 +278,9 @@ function FileRow({
         )}
         {item.phase === "done" && item.status === "extraction_failed" && (
           <p className="text-sm">Noe gikk galt da vi leste filen.</p>
+        )}
+        {item.phase === "done" && item.status === "unsupported_scanned" && (
+          <p className="text-sm">{MESSAGE_SCANNED}</p>
         )}
         {item.phase === "failed" && item.retryable && (
           <Button

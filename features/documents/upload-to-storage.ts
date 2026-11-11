@@ -8,9 +8,9 @@
 
 import { BUCKET, MESSAGE_GENERIC } from "./document-input";
 import {
-  MESSAGE_ONLY_PDF,
+  MESSAGE_UNSUPPORTED_TYPE,
   MESSAGE_UPLOAD_FAILED,
-  UPLOAD_LIMITS,
+  contentTypeFor,
   messageTooBig,
 } from "./limits";
 
@@ -37,7 +37,7 @@ export function storageStatus(httpStatus: number, responseText: string): number 
  */
 export function uploadErrorFor(status: number, size: number): string {
   if (status === 413) return messageTooBig(size);
-  if (status === 415) return MESSAGE_ONLY_PDF;
+  if (status === 415) return MESSAGE_UNSUPPORTED_TYPE;
   return MESSAGE_UPLOAD_FAILED;
 }
 
@@ -71,7 +71,12 @@ export function uploadToStorage(options: {
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
     );
     xhr.setRequestHeader("x-upsert", "false");
-    xhr.setRequestHeader("Content-Type", UPLOAD_LIMITS.mimeType);
+    // By the key's extension (.pdf, .txt, .md); anything else is refused by
+    // the bucket's allowed types.
+    xhr.setRequestHeader(
+      "Content-Type",
+      contentTypeFor(path) ?? "application/octet-stream",
+    );
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {

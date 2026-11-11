@@ -1,5 +1,6 @@
 // Builds small, valid text PDFs in memory for tests, so no binary test files
-// are committed. Each page shows one line of text with a standard font.
+// are committed. Each page shows one line of text (or none) with a standard
+// font.
 
 /** Escapes a string for a PDF literal string ( … ). ASCII only. */
 function pdfString(text: string): string {
@@ -44,9 +45,29 @@ export function makeTextPdf(pageTexts: string[]): Uint8Array {
   return new TextEncoder().encode(body);
 }
 
-/** `count` pages whose text is "Side 1", "Side 2", … */
+/**
+ * The text on page `n` of makeNumberedPdf: long enough (at least 20
+ * non-whitespace characters) to count as a page with text.
+ */
+export function numberedPageText(n: number): string {
+  return `Side ${n} av notatene om datamodellering`;
+}
+
+/** `count` pages whose text is numberedPageText(1), numberedPageText(2), … */
 export function makeNumberedPdf(count: number): Uint8Array {
-  return makeTextPdf(Array.from({ length: count }, (_, i) => `Side ${i + 1}`));
+  return makeTextPdf(Array.from({ length: count }, (_, i) => numberedPageText(i + 1)));
+}
+
+/**
+ * A "scanned" PDF: `count` pages, of which the first `withoutText` show no
+ * text and the rest show numberedPageText.
+ */
+export function makeScannedPdf(count: number, withoutText: number): Uint8Array {
+  return makeTextPdf(
+    Array.from({ length: count }, (_, i) =>
+      i < withoutText ? "" : numberedPageText(i + 1),
+    ),
+  );
 }
 
 /** Starts like a PDF but is not one: pdf.js cannot open it. */

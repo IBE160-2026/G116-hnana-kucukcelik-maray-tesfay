@@ -10,6 +10,9 @@ export const BUCKET = "documents";
 export const MESSAGE_NOT_FOUND = "Fant ikke kurset.";
 export const MESSAGE_SESSION_GONE = "Du må logge inn på nytt.";
 export const MESSAGE_GENERIC = "Noe gikk galt. Prøv igjen.";
+/** The card text for an unsupported_scanned Document (UX-DR10). */
+export const MESSAGE_SCANNED =
+  "Denne PDF-en er skannet, så vi kan ikke lese teksten. Prøv en PDF med tekst.";
 
 export const DOCUMENT_STATUSES = [
   "extracting",
@@ -19,6 +22,9 @@ export const DOCUMENT_STATUSES = [
 ] as const;
 
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+
+/** documents.detected_language, set when a Document becomes ready. */
+export type DocumentLanguage = "nb" | "en";
 
 export type DocumentSummary = {
   id: string;
@@ -47,8 +53,8 @@ export type StoragePath = {
 
 /**
  * Splits a Storage key of the form <user_id>/<document_id>/<file>, where both
- * ids are uuids and <file> is a name from storageFileName. Anything else is
- * null.
+ * ids are uuids and <file> is a name from storageFileName ending in .pdf,
+ * .txt or .md. Anything else is null.
  */
 export function parseStoragePath(input: unknown): StoragePath | null {
   if (typeof input !== "string" || input.length > 200) return null;

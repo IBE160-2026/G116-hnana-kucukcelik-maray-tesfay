@@ -71,6 +71,7 @@ export type Database = {
         Row: {
           course_id: string
           created_at: string
+          detected_language: string | null
           file_name: string
           id: string
           page_count: number | null
@@ -82,6 +83,7 @@ export type Database = {
         Insert: {
           course_id: string
           created_at?: string
+          detected_language?: string | null
           file_name: string
           id?: string
           page_count?: number | null
@@ -93,6 +95,7 @@ export type Database = {
         Update: {
           course_id?: string
           created_at?: string
+          detected_language?: string | null
           file_name?: string
           id?: string
           page_count?: number | null

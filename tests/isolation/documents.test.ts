@@ -9,10 +9,17 @@ import {
   MESSAGE_NOT_FOUND,
   buildStoragePath,
 } from "@/features/documents/document-input";
-import { messageTooManyPages } from "@/features/documents/limits";
+import {
+  contentTypeFor,
+  messageTooManyPages,
+} from "@/features/documents/limits";
 import { listDocuments } from "@/features/documents/queries";
 import { registerDocumentWith } from "@/features/documents/register";
-import { makeNumberedPdf } from "../helpers/pdf";
+import {
+  makeNumberedPdf,
+  makeScannedPdf,
+  numberedPageText,
+} from "../helpers/pdf";
 import {
   deleteTestUsers,
   signUpRandomUser,
@@ -23,9 +30,10 @@ import {
 
 // Isolation test for public.documents, public.document_pages and the
 // "documents" Storage bucket (FR3, FR6, FR7, FR8, AD-15), with real users on
-// dev: A uploads and registers a PDF; B cannot read or write A's Documents,
-// pages or Storage object; anon gets nothing; an unacknowledged user cannot
-// upload; deleting the Course removes its rows.
+// dev: A uploads and registers a PDF, a .txt, a .md and a scanned PDF; B
+// cannot read or write A's Documents, pages or Storage objects; anon gets
+// nothing; an unacknowledged user cannot upload; deleting the Course removes
+// its rows.
 
 const created: string[] = [];
 const uploadedPaths: string[] = [];
@@ -35,8 +43,10 @@ let courseA: Course;
 let documentIdA: string;
 let secondDocumentIdA: string;
 // Documents in course A once the positive-control tests have run.
-const COURSE_A_DOCUMENTS = 2;
+const COURSE_A_DOCUMENTS = 5;
 let pathA: string;
+let textPathA: string;
+let textDocumentIdA: string;
 
 const PAGES = 4;
 
@@ -45,7 +55,10 @@ async function upload(user: TestUser, bytes: Uint8Array, name = "uke5.pdf") {
   const path = buildStoragePath(user.id, documentId, name);
   const { error } = await user.client.storage
     .from(BUCKET)
-    .upload(path, bytes, { contentType: "application/pdf", upsert: false });
+    .upload(path, bytes, {
+      contentType: contentTypeFor(name) ?? "application/octet-stream",
+      upsert: false,
+    });
   if (!error) uploadedPaths.push(path);
   return { documentId, path, error };
 }
@@ -103,12 +116,9 @@ describe("documents: owner (positive control)", () => {
       .order("page_number");
     expect(error).toBeNull();
     expect(pages?.map((p) => p.page_number)).toEqual([1, 2, 3, 4]);
-    expect(pages?.map((p) => p.text)).toEqual([
-      "Side 1",
-      "Side 2",
-      "Side 3",
-      "Side 4",
-    ]);
+    expect(pages?.map((p) => p.text)).toEqual(
+      [1, 2, 3, 4].map(numberedPageText),
+    );
     expect(pages?.every((p) => p.user_id === userA.id)).toBe(true);
   });
 
@@ -176,6 +186,124 @@ describe("documents: owner (positive control)", () => {
       .eq("id", documentIdA);
     expect(error?.code).toBe("23514");
   });
+
+  it("A registers a .txt: ready, segmented pages, nb", async () => {
+    // About 5200 characters: two segments.
+    const text =
+      "Dette er notatene mine om datamodellering, og det er mye å lære. ".repeat(
+        80,
+      );
+    const uploaded = await upload(
+      userA,
+      new TextEncoder().encode(text),
+      "notater.txt",
+    );
+    expect(uploaded.error).toBeNull();
+    textPathA = uploaded.path;
+    textDocumentIdA = uploaded.documentId;
+    const result = await registerDocumentWith(userA.client, {
+      courseId: courseA.id,
+      storagePath: uploaded.path,
+      fileName: "Notater.txt",
+    });
+    expect(result.ok && result.data).toMatchObject({
+      status: "ready",
+      pageCount: 2,
+    });
+
+    const { data: pages } = await userA.client
+      .from("document_pages")
+      .select("page_number, text")
+      .eq("document_id", uploaded.documentId)
+      .order("page_number");
+    expect(pages?.map((p) => p.page_number)).toEqual([1, 2]);
+    expect(pages?.map((p) => p.text).join("")).toBe(text);
+    const { data: doc } = await userA.client
+      .from("documents")
+      .select("status, page_count, detected_language")
+      .eq("id", uploaded.documentId)
+      .single();
+    expect(doc).toEqual({
+      status: "ready",
+      page_count: 2,
+      detected_language: "nb",
+    });
+  });
+
+  it("A registers a .md: ready, stored as written, en", async () => {
+    const text =
+      "# Week 5\n\nAn entity is something that we want to store information about.\n";
+    const uploaded = await upload(
+      userA,
+      new TextEncoder().encode(text),
+      "uke5.md",
+    );
+    expect(uploaded.error).toBeNull();
+    const result = await registerDocumentWith(userA.client, {
+      courseId: courseA.id,
+      storagePath: uploaded.path,
+      fileName: "Uke 5.md",
+    });
+    expect(result.ok && result.data).toMatchObject({
+      status: "ready",
+      pageCount: 1,
+    });
+    const { data: pages } = await userA.client
+      .from("document_pages")
+      .select("page_number, text")
+      .eq("document_id", uploaded.documentId);
+    expect(pages).toEqual([{ page_number: 1, text }]);
+    const { data: doc } = await userA.client
+      .from("documents")
+      .select("detected_language")
+      .eq("id", uploaded.documentId)
+      .single();
+    expect(doc?.detected_language).toBe("en");
+  });
+
+  it("A registers a scanned PDF: unsupported_scanned, no pages, no language", async () => {
+    const uploaded = await upload(userA, makeScannedPdf(10, 8), "skannet.pdf");
+    expect(uploaded.error).toBeNull();
+    const result = await registerDocumentWith(userA.client, {
+      courseId: courseA.id,
+      storagePath: uploaded.path,
+      fileName: "skannet.pdf",
+    });
+    expect(result.ok && result.data).toMatchObject({
+      status: "unsupported_scanned",
+      pageCount: 10,
+    });
+    const { data: pages } = await userA.client
+      .from("document_pages")
+      .select("id")
+      .eq("document_id", uploaded.documentId);
+    expect(pages).toEqual([]);
+    const { data: doc } = await userA.client
+      .from("documents")
+      .select("status, detected_language")
+      .eq("id", uploaded.documentId)
+      .single();
+    expect(doc).toEqual({
+      status: "unsupported_scanned",
+      detected_language: null,
+    });
+  });
+
+  it("the database rejects an unknown language and a language before ready", async () => {
+    const unknown = await userA.client
+      .from("documents")
+      .update({ detected_language: "de" })
+      .eq("id", documentIdA);
+    expect(unknown.error?.code).toBe("23514");
+    const notReady = await userA.client
+      .from("documents")
+      .update({ status: "extracting" })
+      .eq("id", documentIdA);
+    expect(notReady.error?.code).toBe("23514");
+    expect(notReady.error?.message).toContain(
+      "documents_detected_language_ready",
+    );
+  });
 });
 
 describe("documents: user B against user A's data", () => {
@@ -206,6 +334,18 @@ describe("documents: user B against user A's data", () => {
       .from(BUCKET)
       .list(`${userA.id}/${documentIdA}`);
     expect(list.data ?? []).toEqual([]);
+  });
+
+  it("B cannot read A's text-file object or its pages", async () => {
+    const download = await userB.client.storage.from(BUCKET).download(textPathA);
+    expect(download.data).toBeNull();
+    expect(download.error).not.toBeNull();
+    const { data, error } = await userB.client
+      .from("document_pages")
+      .select("id")
+      .eq("document_id", textDocumentIdA);
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
   });
 
   it("B cannot upload under A's prefix", async () => {

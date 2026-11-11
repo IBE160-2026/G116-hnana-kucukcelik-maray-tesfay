@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   BYTES_PER_MB,
-  MESSAGE_ONLY_PDF,
+  MESSAGE_EMPTY_FILE,
+  MESSAGE_UNSUPPORTED_TYPE,
   MESSAGE_UPLOAD_FAILED,
+  UPLOAD_ACCEPT,
   UPLOAD_LIMITS,
   checkFile,
+  contentTypeFor,
+  fileKind,
   formatMegabytes,
   hasPdfSignature,
   messageTooBig,
@@ -14,6 +18,7 @@ import {
 import {
   MESSAGE_GENERIC,
   MESSAGE_NOT_FOUND,
+  MESSAGE_SCANNED,
   buildStoragePath,
   formatPageCount,
   parseStoragePath,
@@ -34,11 +39,31 @@ const pdf = (name: string, size: number, type = "application/pdf") => ({
 });
 
 describe("upload limits", () => {
-  it("are 20 MB, 150 pages and PDF only", () => {
+  it("are 20 MB, 150 pages and PDF, .txt and .md", () => {
     expect(UPLOAD_LIMITS.maxBytes).toBe(20 * 1024 * 1024);
     expect(UPLOAD_LIMITS.maxMegabytes).toBe(20);
     expect(UPLOAD_LIMITS.maxPages).toBe(150);
-    expect(UPLOAD_LIMITS.mimeType).toBe("application/pdf");
+    expect(UPLOAD_LIMITS.maxSegmentChars).toBe(3000);
+    expect(UPLOAD_LIMITS.extensions).toEqual([".pdf", ".txt", ".md"]);
+    expect(UPLOAD_LIMITS.mimeTypes).toEqual([
+      "application/pdf",
+      "text/plain",
+      "text/markdown",
+    ]);
+    // Extensions only: text/plain would offer .csv/.json in the picker.
+    expect(UPLOAD_ACCEPT).toBe(".pdf,.txt,.md");
+  });
+
+  it("decide the kind and Content-Type by extension, any case", () => {
+    expect(fileKind("uke5.PDF")).toBe("pdf");
+    expect(fileKind("notater.txt")).toBe("text");
+    expect(fileKind("README.MD")).toBe("text");
+    expect(fileKind("notes.docx")).toBeNull();
+    expect(fileKind("pdf")).toBeNull();
+    expect(contentTypeFor("a.pdf")).toBe("application/pdf");
+    expect(contentTypeFor("a.txt")).toBe("text/plain");
+    expect(contentTypeFor("a.md")).toBe("text/markdown");
+    expect(contentTypeFor("a.docx")).toBeNull();
   });
 });
 
@@ -50,7 +75,21 @@ describe("checkFile", () => {
     expect(checkFile(pdf("uke5.pdf", 1000, ""))).toBeNull();
   });
 
-  it("rejects other types with the PDF-only message", () => {
+  it("accepts .txt and .md files", () => {
+    expect(checkFile(pdf("notater.txt", 1000, "text/plain"))).toBeNull();
+    expect(checkFile(pdf("notater.TXT", 1000, ""))).toBeNull();
+    expect(checkFile(pdf("uke5.md", 1000, "text/markdown"))).toBeNull();
+    expect(checkFile(pdf("uke5.md", 1000, "text/x-markdown"))).toBeNull();
+    expect(checkFile(pdf("uke5.md", 1000, "text/plain"))).toBeNull();
+    expect(checkFile(pdf("uke5.md", 1000, ""))).toBeNull();
+    // Some systems report text files as a generic binary type.
+    expect(
+      checkFile(pdf("notater.txt", 1000, "application/octet-stream")),
+    ).toBeNull();
+    expect(checkFile(pdf("uke5.md", 1000, "application/octet-stream"))).toBeNull();
+  });
+
+  it("rejects other types with the type message", () => {
     expect(
       checkFile(
         pdf(
@@ -59,11 +98,29 @@ describe("checkFile", () => {
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ),
       ),
-    ).toBe(MESSAGE_ONLY_PDF);
-    expect(checkFile(pdf("notes.txt", 1000, "text/plain"))).toBe(MESSAGE_ONLY_PDF);
-    expect(checkFile(pdf("fake.pdf", 1000, "image/png"))).toBe(MESSAGE_ONLY_PDF);
-    expect(checkFile(pdf("tom.pdf", 0))).toBe(MESSAGE_ONLY_PDF);
-    expect(MESSAGE_ONLY_PDF).toBe("Bare PDF-filer støttes.");
+    ).toBe(MESSAGE_UNSUPPORTED_TYPE);
+    expect(checkFile(pdf("fake.pdf", 1000, "image/png"))).toBe(
+      MESSAGE_UNSUPPORTED_TYPE,
+    );
+    expect(checkFile(pdf("fake.txt", 1000, "application/pdf"))).toBe(
+      MESSAGE_UNSUPPORTED_TYPE,
+    );
+    expect(checkFile(pdf("notater.rtf", 1000, "text/plain"))).toBe(
+      MESSAGE_UNSUPPORTED_TYPE,
+    );
+    expect(checkFile(pdf("notater.pdf", 1000, "application/octet-stream"))).toBe(
+      MESSAGE_UNSUPPORTED_TYPE,
+    );
+    expect(MESSAGE_UNSUPPORTED_TYPE).toBe(
+      "Bare PDF-, .txt- og .md-filer støttes.",
+    );
+  });
+
+  it("rejects an empty file as empty", () => {
+    expect(checkFile(pdf("tom.pdf", 0))).toBe(MESSAGE_EMPTY_FILE);
+    expect(checkFile(pdf("tom.txt", 0, "text/plain"))).toBe(MESSAGE_EMPTY_FILE);
+    expect(checkFile(pdf("tom.md", 0, ""))).toBe(MESSAGE_EMPTY_FILE);
+    expect(MESSAGE_EMPTY_FILE).toBe("Filen er tom.");
   });
 
   it("rejects a file over 20 MB and names the size and the limit", () => {
@@ -91,6 +148,12 @@ describe("messages", () => {
     );
   });
 
+  it("explain a scanned PDF", () => {
+    expect(MESSAGE_SCANNED).toBe(
+      "Denne PDF-en er skannet, så vi kan ikke lese teksten. Prøv en PDF med tekst.",
+    );
+  });
+
   it("count pages", () => {
     expect(formatPageCount(1)).toBe("1 side");
     expect(formatPageCount(40)).toBe("40 sider");
@@ -108,7 +171,7 @@ describe("PDF signature", () => {
 });
 
 describe("Storage keys", () => {
-  it("are ASCII-only and keep .pdf", () => {
+  it("are ASCII-only and keep the extension", () => {
     expect(storageFileName("Uke 5 – datamodellering.pdf")).toBe(
       "Uke-5-datamodellering.pdf",
     );
@@ -121,6 +184,11 @@ describe("Storage keys", () => {
     expect(storageFileName(`${"x".repeat(300)}.pdf`)).toBe(
       `${"x".repeat(100)}.pdf`,
     );
+    expect(storageFileName("Notater uke 5.TXT")).toBe("Notater-uke-5.txt");
+    expect(storageFileName("Økt 3.md")).toBe("okt-3.md");
+    expect(storageFileName(".md")).toBe("dokument.md");
+    // No supported extension is added, so parseStoragePath refuses the key.
+    expect(storageFileName("notes.docx")).toBe("notes.docx");
   });
 
   it("parse only <uuid>/<uuid>/<safe name>", () => {
@@ -133,12 +201,18 @@ describe("Storage keys", () => {
       fileName: "Uke-5.pdf",
       path,
     });
+    for (const name of ["notater.txt", "uke-5.md"]) {
+      const textPath = buildStoragePath(user, doc, storageFileName(name));
+      expect(parseStoragePath(textPath)?.fileName).toBe(name);
+    }
     for (const bad of [
       `${user}/${doc}`,
       `${user}/${doc}/a/b.pdf`,
       `${user}/${doc}/../x.pdf`,
       `${user}/${doc}/Uke 5.pdf`,
       `${user}/${doc}/notes.docx`,
+      `${user}/${doc}/notes-docx`,
+      `${user}/${doc}/notes.TXT`,
       `${user}/not-a-uuid/x.pdf`,
       `../${doc}/x.pdf`,
       42,
@@ -173,9 +247,9 @@ describe("Storage upload errors", () => {
     expect(isRetryableError(error)).toBe(false);
   });
 
-  it("415 is PDF-only and not retryable", () => {
+  it("415 is the type message and not retryable", () => {
     const error = uploadErrorFor(storageStatus(400, body("415")), size);
-    expect(error).toBe(MESSAGE_ONLY_PDF);
+    expect(error).toBe(MESSAGE_UNSUPPORTED_TYPE);
     expect(isRetryableError(error)).toBe(false);
   });
 

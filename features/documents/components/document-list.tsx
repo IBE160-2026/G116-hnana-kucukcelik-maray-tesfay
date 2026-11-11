@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
 import {
+  MESSAGE_SCANNED,
   formatPageCount,
   type DocumentStatus,
   type DocumentSummary,
@@ -53,10 +54,7 @@ export function DocumentList({
                 <Badge variant={badge.variant}>{badge.label}</Badge>
               </div>
               {document.status === "unsupported_scanned" && (
-                <p className="text-sm">
-                  Denne PDF-en er skannet, så vi kan ikke lese teksten. Prøv en
-                  PDF med tekst.
-                </p>
+                <p className="text-sm">{MESSAGE_SCANNED}</p>
               )}
               {document.status === "extraction_failed" && (
                 <>

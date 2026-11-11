@@ -35,3 +35,6 @@
 - source_spec: `.docs/implementation-artifacts/spec-1-4-laste-opp-pdf.md`
   summary: Remove Storage objects that never got a `documents` row (retry after a failed register uploads under a new path; leaving the page between upload and register) and objects of deleted users.
   evidence: low. Invisible to the student but leaks Storage under their prefix; fits Story 1.6's Storage cleanup (e.g. a sweep of unregistered objects older than a day).
+- source_spec: `.docs/implementation-artifacts/spec-1-5-tekstfiler-skannede-pdf-sprak.md`
+  summary: Documents registered before Story 1.5 have no `detected_language`, and old scanned PDFs stay `ready` with empty pages; Epic 2 must treat a null language on a `ready` Document as `nb` (or a one-off backfill re-runs detection).
+  evidence: low. Only Documents uploaded between the Story 1.4 and 1.5 deploys; settle with `select count(*) from documents where status = 'ready' and detected_language is null` on prod.

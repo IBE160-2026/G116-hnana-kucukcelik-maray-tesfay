@@ -99,3 +99,26 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - See the story spec's Verification section and the review. The student approved applying both migrations to dev; types were regenerated and build, lint and all tests pass.
+
+---
+
+## 2026-11-11 — Story 1.5: Tekstfiler, skannede PDF-er og språkgjenkjenning
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Wrote a migration that adds `documents.detected_language` (`text`, `check in ('nb','en')`, and a check that it stays null until the Document is `ready`) and lets the `documents` bucket take `text/plain` and `text/markdown` besides `application/pdf`. Checked it against dev with `supabase db push --dry-run`.
+- Generalized the shared limits in `features/documents/limits.ts` to `.pdf`, `.txt` and `.md` (by extension and, when the browser knows it, MIME type), with the new message "Bare PDF-, .txt- og .md-filer støttes."; Storage keys now keep their extension and the browser upload sends the Content-Type for it.
+- Added `splitIntoSegments` (segments of at most 3000 characters, breaking at a paragraph, then a line, then whitespace) and `detectLanguage` (a stopword count without a new dependency; Bokmål and Nynorsk are `nb`, unclear text falls back to `nb`).
+- Extended `registerDocumentWith`: the type is decided from the key's extension plus the content (PDF signature for `.pdf`, none for `.txt`/`.md`); text files are decoded as UTF-8 and stored as segments (more than 150 is refused like a long PDF; invalid UTF-8 or only whitespace ends as `extraction_failed`); a PDF where more than half the pages have fewer than 20 non-whitespace characters ends as `unsupported_scanned` with no pages; a `ready` Document gets `detected_language`.
+- The upload rows now show the scanned-PDF text too; the card text lives in one constant.
+- Extended the unit tests (segments, language, limits, register with text files, scanned and mostly-text PDFs) and the isolation test (A registers a `.txt`, a `.md` and a scanned PDF; B cannot read A's text file or its pages). Test PDF pages got longer text so they count as pages with text.
+
+**What I (the student) did**
+- Reviewed and approved the spec (segment size, the scanned rule and the language fallback). Approved applying the dev migration.
+
+**Problems the AI hit and how they were solved**
+- The Story 1.4 test PDFs had pages like "Side 1", which the new 20-character rule would call scanned; the helper now writes longer page text.
+
+**Verification**
+- Unit tests and lint pass. The student approved applying the migration to dev; types were regenerated and `tsc`, lint, build and all tests (incl. the documents isolation test) pass.

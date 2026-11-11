@@ -16,21 +16,28 @@ import {
   type ActionResult,
   type DocumentStatus,
 } from "./document-input";
+import { detectLanguage } from "./language";
 import {
-  MESSAGE_ONLY_PDF,
+  MESSAGE_EMPTY_FILE,
+  MESSAGE_UNSUPPORTED_TYPE,
   UPLOAD_LIMITS,
+  fileKind,
   hasPdfSignature,
   messageTooBig,
   messageTooManyPages,
 } from "./limits";
+import { splitIntoSegments } from "./segments";
 
 // The logic behind the registerDocument Server Action (FR6, FR7). The browser
 // has already put the file in Storage at <user_id>/<document_id>/<file>; this
-// checks the caller, the path, the Course and the limits, then extracts the
-// text page by page into document_pages and sets documents.status. It takes
-// the caller's user-session client (never an admin client), so RLS and the
-// Storage policies limit it to the caller's own data, and tests can run it
-// with real users. It never throws and returns safe Norwegian text.
+// checks the caller, the path, the Course, the type and the limits, then
+// stores the text in document_pages (one row per PDF page or per .txt/.md
+// segment), sets documents.status and, for a ready Document, its
+// detected_language. A PDF where most pages have no text ends as
+// unsupported_scanned with no pages. It takes the caller's user-session
+// client (never an admin client), so RLS and the Storage policies limit it to
+// the caller's own data, and tests can run it with real users. It never
+// throws and returns safe Norwegian text.
 
 export type DocumentsClient = SupabaseClient<Database>;
 
@@ -86,6 +93,26 @@ async function openPdf(bytes: Uint8Array): Promise<PdfDocument | null> {
  */
 export function cleanText(text: string): string {
   return text.toWellFormed().replace(/\u0000/g, "");
+}
+
+/** The bytes as UTF-8 text (a leading BOM dropped), or null if invalid. */
+export function decodeUtf8(bytes: Uint8Array): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+// A PDF page "has text" with at least this many non-whitespace characters.
+const MIN_PAGE_TEXT_CHARS = 20;
+
+/** True when more than half of the PDF's pages have no text. */
+export function isScanned(pageTexts: readonly string[]): boolean {
+  const withoutText = pageTexts.filter(
+    (text) => text.replace(/\s/g, "").length < MIN_PAGE_TEXT_CHARS,
+  ).length;
+  return withoutText > pageTexts.length / 2;
 }
 
 export async function registerDocumentWith(
@@ -144,31 +171,50 @@ export async function registerDocumentWith(
     }
 
     // 5. The uploaded file and the limits. A failed check deletes the object
-    // and keeps no documents row.
+    // and keeps no documents row. The type comes from the key's extension
+    // plus the content: a PDF signature for .pdf, none for .txt/.md.
     const download = await client.storage.from(BUCKET).download(path.path);
     if (download.error || !download.data) {
       await removeObject(client, path.path);
       return { ok: false, error: MESSAGE_GENERIC };
     }
     const bytes = new Uint8Array(await download.data.arrayBuffer());
+    const reject = async (error: string): Promise<ActionResult<never>> => {
+      await removeObject(client, path.path);
+      logEvent("document_rejected", user.userId, documentId);
+      return { ok: false, error };
+    };
     if (bytes.byteLength > UPLOAD_LIMITS.maxBytes) {
-      await removeObject(client, path.path);
-      logEvent("document_rejected", user.userId, documentId);
-      return { ok: false, error: messageTooBig(bytes.byteLength) };
+      return await reject(messageTooBig(bytes.byteLength));
     }
-    if (bytes.byteLength === 0 || !hasPdfSignature(bytes)) {
-      await removeObject(client, path.path);
-      logEvent("document_rejected", user.userId, documentId);
-      return { ok: false, error: MESSAGE_ONLY_PDF };
+    const kind = fileKind(path.fileName);
+    if (kind && bytes.byteLength === 0) return await reject(MESSAGE_EMPTY_FILE);
+    const isPdf = hasPdfSignature(bytes);
+    if (!kind || isPdf !== (kind === "pdf")) {
+      return await reject(MESSAGE_UNSUPPORTED_TYPE);
     }
-    // A PDF that pdf.js cannot open is kept as extraction_failed below.
-    pdf = await openPdf(bytes);
-    if (pdf && pdf.numPages > UPLOAD_LIMITS.maxPages) {
-      const pages = pdf.numPages;
-      await removeObject(client, path.path);
-      logEvent("document_rejected", user.userId, documentId);
-      return { ok: false, error: messageTooManyPages(pages) };
+
+    // Text files: decoded and split now, so the segment limit can be
+    // checked before any row exists. null: not valid UTF-8.
+    let segments: string[] | null = null;
+    if (kind === "text") {
+      const text = decodeUtf8(bytes);
+      segments = text === null ? null : splitIntoSegments(cleanText(text));
+      if (segments && segments.length > UPLOAD_LIMITS.maxPages) {
+        return await reject(messageTooManyPages(segments.length));
+      }
+    } else {
+      // A PDF that pdf.js cannot open is kept as extraction_failed below.
+      pdf = await openPdf(bytes);
+      if (pdf && pdf.numPages > UPLOAD_LIMITS.maxPages) {
+        return await reject(messageTooManyPages(pdf.numPages));
+      }
     }
+    const pageCount = pdf
+      ? pdf.numPages
+      : segments && segments.length > 0
+        ? segments.length
+        : null;
 
     // 6. The Document row, while its text is read.
     const inserted = await client
@@ -180,7 +226,7 @@ export async function registerDocumentWith(
         file_name: fileName.data,
         storage_path: path.path,
         size_bytes: bytes.byteLength,
-        page_count: pdf?.numPages ?? null,
+        page_count: pageCount,
         status: "extracting",
       })
       .select("id")
@@ -197,10 +243,10 @@ export async function registerDocumentWith(
 
     const result = (
       status: DocumentStatus,
-      pageCount: number | null,
+      pages: number | null,
     ): ActionResult<RegisteredDocument> => ({
       ok: true,
-      data: { id: documentId, fileName: fileName.data, status, pageCount },
+      data: { id: documentId, fileName: fileName.data, status, pageCount: pages },
     });
 
     const markFailed = async (): Promise<ActionResult<RegisteredDocument>> => {
@@ -210,24 +256,44 @@ export async function registerDocumentWith(
         .update({ status: "extraction_failed" })
         .eq("id", documentId);
       if (error) return { ok: false, error: MESSAGE_GENERIC };
-      return result("extraction_failed", pdf?.numPages ?? null);
+      return result("extraction_failed", pageCount);
     };
 
-    // 7. Extraction: one document_pages row per page, page_number from 1.
-    if (!pdf) return await markFailed();
+    // 7. Extraction: one document_pages row per PDF page or text segment,
+    // page_number from 1.
     let texts: string[];
-    try {
-      ({ text: texts } = await extractText(pdf, { mergePages: false }));
-      if (texts.length !== pdf.numPages) throw new Error("page count mismatch");
-    } catch {
-      return await markFailed();
+    if (kind === "text") {
+      // Invalid UTF-8 or whitespace only: nothing to read.
+      if (!segments || segments.length === 0) return await markFailed();
+      texts = segments;
+    } else {
+      // A PDF with no pages has nothing to read.
+      if (!pdf || pdf.numPages === 0) return await markFailed();
+      try {
+        ({ text: texts } = await extractText(pdf, { mergePages: false }));
+        if (texts.length !== pdf.numPages) throw new Error("page count mismatch");
+      } catch {
+        return await markFailed();
+      }
+      texts = texts.map(cleanText);
+
+      // A scanned PDF keeps no text, so nothing of it reaches the AI.
+      if (isScanned(texts)) {
+        const { error } = await client
+          .from("documents")
+          .update({ status: "unsupported_scanned" })
+          .eq("id", documentId);
+        if (error) return { ok: false, error: MESSAGE_GENERIC };
+        logEvent("document_unsupported_scanned", user.userId, documentId);
+        return result("unsupported_scanned", pageCount);
+      }
     }
 
     const rows = texts.map((text, i) => ({
       user_id: user.userId,
       document_id: documentId,
       page_number: i + 1,
-      text: cleanText(text),
+      text,
     }));
     for (let start = 0; start < rows.length; start += PAGE_BATCH_SIZE) {
       const { error } = await client
@@ -242,7 +308,11 @@ export async function registerDocumentWith(
 
     const ready = await client
       .from("documents")
-      .update({ status: "ready", page_count: rows.length })
+      .update({
+        status: "ready",
+        page_count: rows.length,
+        detected_language: detectLanguage(texts),
+      })
       .eq("id", documentId)
       .select("id")
       .single();
