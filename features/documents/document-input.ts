@@ -8,6 +8,9 @@ import { STORAGE_FILE_NAME_PATTERN } from "./limits";
 export const BUCKET = "documents";
 
 export const MESSAGE_NOT_FOUND = "Fant ikke kurset.";
+export const MESSAGE_DOCUMENT_NOT_FOUND = "Fant ikke dokumentet.";
+export const MESSAGE_STILL_EXTRACTING =
+  "Dokumentet leses fortsatt inn. Prøv igjen om litt.";
 export const MESSAGE_SESSION_GONE = "Du må logge inn på nytt.";
 export const MESSAGE_GENERIC = "Noe gikk galt. Prøv igjen.";
 /** The card text for an unsupported_scanned Document (UX-DR10). */
@@ -22,6 +25,32 @@ export const DOCUMENT_STATUSES = [
 ] as const;
 
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+
+/**
+ * A Document still `extracting` this long after it was created has been cut
+ * off (failed final update, function stop or timeout); it is treated, and
+ * written, as `extraction_failed`. Well above the upload route's maxDuration.
+ */
+export const STALE_EXTRACTING_MS = 10 * 60 * 1000;
+
+/**
+ * A Storage folder with no documents row is removed only when its newest
+ * object is older than this, so an upload waiting for registerDocument is
+ * never touched.
+ */
+export const ORPHAN_MIN_AGE_MS = 60 * 60 * 1000;
+
+/** True for an `extracting` Document older than STALE_EXTRACTING_MS. */
+export function isStaleExtracting(
+  document: { status: string; created_at: string },
+  now: Date,
+): boolean {
+  if (document.status !== "extracting") return false;
+  const created = Date.parse(document.created_at);
+  return (
+    Number.isFinite(created) && now.getTime() - created > STALE_EXTRACTING_MS
+  );
+}
 
 /** documents.detected_language, set when a Document becomes ready. */
 export type DocumentLanguage = "nb" | "en";

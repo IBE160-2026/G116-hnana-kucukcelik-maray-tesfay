@@ -32,9 +32,11 @@
 - source_spec: `.docs/implementation-artifacts/spec-1-4-laste-opp-pdf.md`
   summary: Recover Documents stuck in `extracting` (failed final update, function stop or timeout) and set an explicit `maxDuration` for the upload route's Server Action.
   evidence: medium (timeout part unverified). Nothing resets the status, so the card shows "Leser filen …" forever and cannot be deleted before Story 1.6. Settle the timeout part by registering a 150-page PDF on Vercel and timing `registerDocument`.
+  status: partly resolved 2026-11-11 (Story 1.6); the timing check stays open. `failStaleExtracting` writes Documents still `extracting` after 10 minutes as `extraction_failed` (Course page, upload page, after each delete), so the card shows "Noe gikk galt" with "Slett"; the upload page sets `maxDuration = 60`. Timing a 150-page PDF on Vercel against the 60 s limit is still unmeasured.
 - source_spec: `.docs/implementation-artifacts/spec-1-4-laste-opp-pdf.md`
   summary: Remove Storage objects that never got a `documents` row (retry after a failed register uploads under a new path; leaving the page between upload and register) and objects of deleted users.
   evidence: low. Invisible to the student but leaks Storage under their prefix; fits Story 1.6's Storage cleanup (e.g. a sweep of unregistered objects older than a day).
+  status: partly resolved 2026-11-11 (Story 1.6). `removeOrphanObjects` removes the student's own folders with no `documents` row whose newest object is older than 1 hour (upload page, after each delete), with the user-session client. Still open: objects of deleted users (no FR in Epic 1; needs an admin sweep or an account-deletion flow, e.g. `features/account`).
 - source_spec: `.docs/implementation-artifacts/spec-1-5-tekstfiler-skannede-pdf-sprak.md`
   summary: Documents registered before Story 1.5 have no `detected_language`, and old scanned PDFs stay `ready` with empty pages; Epic 2 must treat a null language on a `ready` Document as `nb` (or a one-off backfill re-runs detection).
   evidence: low. Only Documents uploaded between the Story 1.4 and 1.5 deploys; settle with `select count(*) from documents where status = 'ready' and detected_language is null` on prod.

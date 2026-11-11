@@ -4,9 +4,16 @@ import { acknowledgeNoticeWith } from "@/features/account/notice";
 import { createCourseWith, deleteCourseWith } from "@/features/courses/mutations";
 import type { Course } from "@/features/courses/course-input";
 import {
+  failStaleExtracting,
+  removeOrphanObjects,
+} from "@/features/documents/cleanup";
+import { deleteDocumentWith } from "@/features/documents/delete";
+import {
   BUCKET,
+  MESSAGE_DOCUMENT_NOT_FOUND,
   MESSAGE_GENERIC,
   MESSAGE_NOT_FOUND,
+  MESSAGE_SESSION_GONE,
   buildStoragePath,
 } from "@/features/documents/document-input";
 import {
@@ -33,7 +40,9 @@ import {
 // dev: A uploads and registers a PDF, a .txt, a .md and a scanned PDF; B
 // cannot read or write A's Documents, pages or Storage objects; anon gets
 // nothing; an unacknowledged user cannot upload; deleting the Course removes
-// its rows.
+// its rows and objects. Story 1.6: A deletes a Document (row, pages, object
+// gone), B cannot delete A's, and the stale-extracting write and the orphan
+// cleanup touch only the caller's own data and respect their time limits.
 
 const created: string[] = [];
 const uploadedPaths: string[] = [];
@@ -84,8 +93,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // Storage objects are not removed by deleting the user (Story 1.6 adds
-  // cleanup in the app); remove the test's own objects with the test admin.
+  // Storage objects are not removed by deleting the user (deleted users'
+  // objects stay deferred); remove the test's own objects with the test admin.
   if (uploadedPaths.length > 0) {
     await testAdminClient().storage.from(BUCKET).remove(uploadedPaths);
   }
@@ -473,18 +482,35 @@ describe("documents: Processing Notice gate in Storage", () => {
   });
 });
 
+/** True when the object at `path` exists (checked as the test admin). */
+async function objectExists(path: string): Promise<boolean> {
+  const folder = path.split("/").slice(0, 2).join("/");
+  const { data, error } = await testAdminClient()
+    .storage.from(BUCKET)
+    .list(folder);
+  expect(error).toBeNull();
+  return (data ?? []).some((o) => `${folder}/${o.name}` === path);
+}
+
+/** Uploads and registers a PDF for `user` in `courseId`. */
+async function registerPdf(user: TestUser, courseId: string, pages = 2) {
+  const uploaded = await upload(user, makeNumberedPdf(pages));
+  expect(uploaded.error).toBeNull();
+  const registered = await registerDocumentWith(user.client, {
+    courseId,
+    storagePath: uploaded.path,
+    fileName: "slettes.pdf",
+  });
+  expect(registered.ok).toBe(true);
+  return uploaded;
+}
+
 describe("documents cascade", () => {
-  it("deleting the Course removes its Documents and pages", async () => {
+  it("deleting the Course removes its Documents, pages and objects", async () => {
     const course = await createCourseWith(userA.client, { name: "Slettes" });
     if (!course.ok) throw new Error(course.error);
-    const uploaded = await upload(userA, makeNumberedPdf(2));
-    expect(uploaded.error).toBeNull();
-    const registered = await registerDocumentWith(userA.client, {
-      courseId: course.data.id,
-      storagePath: uploaded.path,
-      fileName: "slettes.pdf",
-    });
-    expect(registered.ok).toBe(true);
+    const uploaded = await registerPdf(userA, course.data.id);
+    expect(await objectExists(uploaded.path)).toBe(true);
 
     expect(await deleteCourseWith(userA.client, { id: course.data.id })).toEqual(
       { ok: true, data: { id: course.data.id } },
@@ -503,5 +529,113 @@ describe("documents cascade", () => {
       .eq("document_id", uploaded.documentId);
     expect(pages.error).toBeNull();
     expect(pages.data).toEqual([]);
+    expect(await objectExists(uploaded.path)).toBe(false);
+  });
+});
+
+describe("documents: delete and cleanup (Story 1.6)", () => {
+  let course: Course;
+  const inMinutes = (m: number) => new Date(Date.now() + m * 60 * 1000);
+
+  beforeAll(async () => {
+    const result = await createCourseWith(userA.client, { name: "Sletting" });
+    if (!result.ok) throw new Error(result.error);
+    course = result.data;
+  });
+
+  it("B cannot delete A's Document: not found, nothing removed", async () => {
+    const uploaded = await registerPdf(userA, course.id);
+    expect(
+      await deleteDocumentWith(userB.client, { id: uploaded.documentId }),
+    ).toEqual({ ok: false, error: MESSAGE_DOCUMENT_NOT_FOUND });
+    expect(
+      await deleteDocumentWith(userClient(), { id: uploaded.documentId }),
+    ).toEqual({ ok: false, error: MESSAGE_SESSION_GONE });
+    const { data } = await testAdminClient()
+      .from("documents")
+      .select("id")
+      .eq("id", uploaded.documentId);
+    expect(data).toHaveLength(1);
+    expect(await objectExists(uploaded.path)).toBe(true);
+  });
+
+  it("A deletes a Document: row, pages and object gone", async () => {
+    const uploaded = await registerPdf(userA, course.id, 3);
+    expect(
+      await deleteDocumentWith(userA.client, { id: uploaded.documentId }),
+    ).toEqual({ ok: true, data: { id: uploaded.documentId } });
+    const admin = testAdminClient();
+    const docs = await admin
+      .from("documents")
+      .select("id")
+      .eq("id", uploaded.documentId);
+    expect(docs.error).toBeNull();
+    expect(docs.data).toEqual([]);
+    const pages = await admin
+      .from("document_pages")
+      .select("id")
+      .eq("document_id", uploaded.documentId);
+    expect(pages.error).toBeNull();
+    expect(pages.data).toEqual([]);
+    expect(await objectExists(uploaded.path)).toBe(false);
+    const list = await listDocuments(userA.client, course.id);
+    expect(list.map((d) => d.id)).not.toContain(uploaded.documentId);
+  });
+
+  it("a stale extracting Document is written as failed, a fresh one is not", async () => {
+    const id = randomUUID();
+    const inserted = await userA.client.from("documents").insert({
+      id,
+      user_id: userA.id,
+      course_id: course.id,
+      file_name: "avbrutt.pdf",
+      storage_path: `${userA.id}/${id}/avbrutt.pdf`,
+      size_bytes: 10,
+      status: "extracting",
+    });
+    expect(inserted.error).toBeNull();
+    const status = async () =>
+      (
+        await testAdminClient()
+          .from("documents")
+          .select("status")
+          .eq("id", id)
+          .single()
+      ).data?.status;
+
+    // Just created: still being read.
+    expect(await failStaleExtracting(userA.client, new Date())).toEqual([]);
+    expect(await status()).toBe("extracting");
+    // B's cleanup never touches A's rows.
+    expect(await failStaleExtracting(userB.client, inMinutes(20))).toEqual([]);
+    expect(await status()).toBe("extracting");
+    // Past the 10-minute limit: failed, and A can delete it.
+    expect(await failStaleExtracting(userA.client, inMinutes(20))).toEqual([id]);
+    expect(await status()).toBe("extraction_failed");
+    expect(await deleteDocumentWith(userA.client, { id })).toEqual({
+      ok: true,
+      data: { id },
+    });
+  });
+
+  it("the orphan cleanup keeps a fresh upload, removes an old one, own prefix only", async () => {
+    const orphan = await upload(userA, makeNumberedPdf(1), "foreldrelos.pdf");
+    expect(orphan.error).toBeNull();
+    const kept = await registerPdf(userA, course.id);
+
+    // 2 minutes old: an upload that may still be registered.
+    expect(await removeOrphanObjects(userA.client, inMinutes(2))).toEqual([]);
+    expect(await objectExists(orphan.path)).toBe(true);
+    // B's cleanup cannot see or remove A's objects.
+    expect(
+      await removeOrphanObjects(userB.client, inMinutes(120)),
+    ).not.toContain(orphan.path);
+    expect(await objectExists(orphan.path)).toBe(true);
+    // 2 hours old: removed; a registered Document's object stays.
+    expect(await removeOrphanObjects(userA.client, inMinutes(120))).toContain(
+      orphan.path,
+    );
+    expect(await objectExists(orphan.path)).toBe(false);
+    expect(await objectExists(kept.path)).toBe(true);
   });
 });

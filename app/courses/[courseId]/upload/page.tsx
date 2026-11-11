@@ -1,11 +1,16 @@
 import { AppHeader } from "@/components/app-header";
 import { getNoticeAck } from "@/features/account";
 import { getCourse } from "@/features/courses";
-import { UploadArea } from "@/features/documents";
+import { UploadArea, runDocumentCleanup } from "@/features/documents";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+
+// Also the timeout of the Server Actions on this page (registerDocument:
+// download, extraction and page inserts of up to 150 pages). A Document
+// still "extracting" after STALE_EXTRACTING_MS (10 min) is treated as failed.
+export const maxDuration = 60;
 
 type Params = Promise<{ courseId: string }>;
 
@@ -22,10 +27,15 @@ async function UploadContent({ params }: { params: Params }) {
   const course = await getCourse(supabase, courseId);
   if (!course) notFound();
 
-  const acknowledgedAt = await getNoticeAck(supabase);
   // The browser builds Storage keys under this prefix (<user_id>/…); the
   // Storage policies and registerDocument check it again.
   const userId = data.claims.sub;
+  // The Document cleanup (stale "extracting" rows, Storage objects with no
+  // row) runs alongside; it never throws, so it cannot break the page.
+  const [acknowledgedAt] = await Promise.all([
+    getNoticeAck(supabase),
+    runDocumentCleanup(supabase, new Date(), userId),
+  ]);
 
   return (
     <>

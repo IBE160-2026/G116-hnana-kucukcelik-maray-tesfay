@@ -53,9 +53,9 @@ type PdfDocument = Awaited<ReturnType<typeof getDocumentProxy>>;
 // Pages are inserted in batches to keep each request small.
 const PAGE_BATCH_SIZE = 50;
 
-type UserCheck = { ok: true; userId: string } | { ok: false; error: string };
+export type UserCheck = { ok: true; userId: string } | { ok: false; error: string };
 
-async function requireUser(client: DocumentsClient): Promise<UserCheck> {
+export async function requireUser(client: DocumentsClient): Promise<UserCheck> {
   const { data, error } = await client.auth.getUser();
   if (error && isAuthRetryableFetchError(error)) {
     return { ok: false, error: MESSAGE_GENERIC };
@@ -65,7 +65,7 @@ async function requireUser(client: DocumentsClient): Promise<UserCheck> {
 }
 
 /** One JSON line per event; never file names, text or keys. */
-function logEvent(event: string, userId: string, documentId: string): void {
+export function logEvent(event: string, userId: string, documentId: string): void {
   console.info(JSON.stringify({ event, userId, documentId }));
 }
 

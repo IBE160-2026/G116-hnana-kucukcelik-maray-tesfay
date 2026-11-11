@@ -1,7 +1,11 @@
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { getCourse } from "@/features/courses";
-import { DocumentList, listDocuments } from "@/features/documents";
+import {
+  DocumentList,
+  failStaleExtracting,
+  listDocuments,
+} from "@/features/documents";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -21,6 +25,9 @@ async function CourseContent({ params }: { params: Params }) {
   const course = await getCourse(supabase, courseId);
   if (!course) notFound();
 
+  // Best effort (never throws): a Document cut off while being read is
+  // written as failed first, so its card shows "Slett".
+  await failStaleExtracting(supabase);
   const documents = await listDocuments(supabase, course.id);
 
   return (

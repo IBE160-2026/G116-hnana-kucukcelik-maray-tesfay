@@ -8,9 +8,11 @@ import {
   type DocumentStatus,
   type DocumentSummary,
 } from "../document-input";
+import { DeleteDocumentDialog } from "./delete-document-dialog";
 
 // The Course's Documents as cards (FR7, UX-DR10): file name, page count and
-// a status Badge. Story 1.6 adds "Slett".
+// a status Badge. Every card except one still being read has "Slett"; a
+// failed one also has "Last opp på nytt".
 
 const STATUS_BADGE: Record<
   DocumentStatus,
@@ -57,14 +59,21 @@ export function DocumentList({
                 <p className="text-sm">{MESSAGE_SCANNED}</p>
               )}
               {document.status === "extraction_failed" && (
-                <>
-                  <p className="text-sm">Noe gikk galt da vi leste filen.</p>
-                  <Button asChild variant="outline" size="sm" className="self-start">
-                    <Link href={`/courses/${courseId}/upload`}>
-                      Last opp på nytt
-                    </Link>
-                  </Button>
-                </>
+                <p className="text-sm">Noe gikk galt da vi leste filen.</p>
+              )}
+              {document.status !== "extracting" && (
+                <div className="flex flex-wrap gap-2">
+                  <DeleteDocumentDialog
+                    document={{ id: document.id, file_name: document.file_name }}
+                  />
+                  {document.status === "extraction_failed" && (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={`/courses/${courseId}/upload`}>
+                        Last opp på nytt
+                      </Link>
+                    </Button>
+                  )}
+                </div>
               )}
             </Card>
           </li>

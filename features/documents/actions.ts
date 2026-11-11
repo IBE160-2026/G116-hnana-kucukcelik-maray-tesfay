@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { MESSAGE_GENERIC, type ActionResult } from "./document-input";
+import { deleteDocumentWith } from "./delete";
 import { registerDocumentWith, type RegisteredDocument } from "./register";
 
 // The only writers of public.documents and public.document_pages. Runs with
@@ -25,6 +26,22 @@ export async function registerDocument(
       storagePath,
       fileName,
     });
+    if (result.ok) revalidatePath("/courses", "layout");
+    return result;
+  } catch {
+    return { ok: false, error: MESSAGE_GENERIC };
+  }
+}
+
+/**
+ * Deletes one of the caller's Documents: row, pages and Storage object
+ * (FR9). Any status; the logic lives in delete.ts.
+ */
+export async function deleteDocument(
+  id: string,
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const result = await deleteDocumentWith(await createClient(), { id });
     if (result.ok) revalidatePath("/courses", "layout");
     return result;
   } catch {

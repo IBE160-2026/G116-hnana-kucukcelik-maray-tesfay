@@ -1,5 +1,6 @@
 import {
   DOCUMENT_STATUSES,
+  isStaleExtracting,
   uuidSchema,
   type DocumentStatus,
   type DocumentSummary,
@@ -13,11 +14,14 @@ const DOCUMENT_COLUMNS = "id, course_id, file_name, page_count, status, created_
 
 /**
  * The Course's Documents, newest first. Empty for an unknown or foreign
- * Course. Throws on a database error; pages let the error boundary handle it.
+ * Course. A Document still `extracting` past STALE_EXTRACTING_MS is shown as
+ * `extraction_failed` (failStaleExtracting writes the same in the database).
+ * Throws on a database error; pages let the error boundary handle it.
  */
 export async function listDocuments(
   client: DocumentsClient,
   courseId: string,
+  now: Date = new Date(),
 ): Promise<DocumentSummary[]> {
   if (!uuidSchema.safeParse(courseId).success) return [];
   const { data, error } = await client
@@ -27,7 +31,12 @@ export async function listDocuments(
     .order("created_at", { ascending: false });
   if (error) throw new Error(`listDocuments failed: ${error.code}`);
   // status is text + check in the database, so the generated type is string.
-  return (data ?? []).map((row) => ({ ...row, status: toStatus(row.status) }));
+  return (data ?? []).map((row) => ({
+    ...row,
+    status: isStaleExtracting(row, now)
+      ? "extraction_failed"
+      : toStatus(row.status),
+  }));
 }
 
 function isStatus(value: string): value is DocumentStatus {

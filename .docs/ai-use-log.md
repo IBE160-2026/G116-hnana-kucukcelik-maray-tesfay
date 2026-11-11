@@ -122,3 +122,25 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - Unit tests and lint pass. The student approved applying the migration to dev; types were regenerated and `tsc`, lint, build and all tests (incl. the documents isolation test) pass.
+
+---
+
+## 2026-11-11 — Story 1.6: Slette dokumenter
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Added `deleteDocument` in `features/documents` (zod → `getUser()` → read the Storage key, delete the row so the pages cascade, then remove the object; a failed object removal does not fail the delete). All with the student's own user-session client, so RLS and the Storage policies limit it to their own data; another user's Document is "Fant ikke dokumentet.".
+- Made `deleteCourse` read its Documents' Storage keys (through `features/documents/index.ts`) before deleting the Course, and remove the objects afterwards.
+- Added a best-effort cleanup in `features/documents/cleanup.ts`: Documents still `extracting` after 10 minutes are written as `extraction_failed` (on the Course page, the upload page and after each delete), and the student's own Storage folders with no `documents` row whose newest object is older than 1 hour are removed (on the upload page and after each delete). No migration was needed.
+- Added "Slett" with an `AlertDialog` confirmation ("Slette dokumentet «…»?", "Slett dokument" / "Avbryt") on every Document card except one still being read; "Noe gikk galt" cards also keep "Last opp på nytt". The upload page now sets `maxDuration = 60` for its Server Actions.
+- Wrote unit tests with a fake client (order of the steps, failed object removal, not found, no session, stale/fresh and orphan age limits) and extended the isolation tests against dev (A deletes a Document; B cannot; deleting a Course with three Documents leaves no rows or objects; stale write and orphan cleanup with an injected clock).
+
+**What I (the student) did**
+- Reviewed and approved the spec, and decided that a Document stuck in `extracting` is written as failed (not only shown as failed), that the orphan cleanup runs both when the upload page opens and after each delete, and that the stale write also runs when the Course page lists Documents.
+
+**Problems the AI hit and how they were solved**
+- An upload waiting for `registerDocument` has no row yet either, so the orphan cleanup only removes folders whose newest object is older than 1 hour, and removes nothing if the row lookup fails.
+
+**Verification**
+- `tsc`, lint, build and all tests (incl. the new unit tests and the documents/courses isolation tests on dev) pass. The build output lists `maxDuration: 60` for `/courses/[courseId]/upload`.

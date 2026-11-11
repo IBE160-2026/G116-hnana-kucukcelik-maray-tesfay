@@ -1,7 +1,19 @@
 // Public surface of features/documents. Other code imports only from here.
 
-export { registerDocument } from "./actions";
+export { registerDocument, deleteDocument } from "./actions";
 export { listDocuments } from "./queries";
+// For deleteCourse (features/courses): the Course's Storage keys are read
+// before the Course row is deleted, removed after it, then the cleanup runs.
+export {
+  storagePathsForCourse,
+  removeObjects,
+  removeDocumentObjects,
+} from "./delete";
+export {
+  failStaleExtracting,
+  removeOrphanObjects,
+  runDocumentCleanup,
+} from "./cleanup";
 export type { DocumentSummary, DocumentStatus } from "./document-input";
 export { UPLOAD_LIMITS } from "./limits";
 export { DocumentList } from "./components/document-list";

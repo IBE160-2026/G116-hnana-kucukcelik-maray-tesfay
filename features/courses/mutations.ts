@@ -1,5 +1,10 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import {
+  removeDocumentObjects,
+  runDocumentCleanup,
+  storagePathsForCourse,
+} from "@/features/documents";
+import {
   MESSAGE_GENERIC,
   MESSAGE_NOT_FOUND,
   MESSAGE_SESSION_GONE,
@@ -79,9 +84,17 @@ export async function renameCourseWith(
   }
 }
 
+/**
+ * Deletes one of the caller's Courses with its Documents, pages (cascade)
+ * and the Documents' Storage objects (FR5): the Storage keys are read first,
+ * then the Course row is deleted, then the objects are removed and the
+ * Document cleanup runs. A failed object removal or cleanup does not fail
+ * the delete; the orphan cleanup removes such objects later.
+ */
 export async function deleteCourseWith(
   client: CoursesClient,
   input: { id: unknown },
+  now: Date = new Date(),
 ): Promise<ActionResult<{ id: string }>> {
   try {
     if (!isCourseId(input.id)) return { ok: false, error: MESSAGE_NOT_FOUND };
@@ -89,7 +102,10 @@ export async function deleteCourseWith(
     const user = await requireUser(client);
     if (!user.ok) return user;
 
-    // Story 1.6 adds removal of the Course's Storage objects here.
+    // Before the delete: the cascade removes the documents rows.
+    const paths = await storagePathsForCourse(client, input.id);
+    if (paths === null) return { ok: false, error: MESSAGE_GENERIC };
+
     const { data, error } = await client
       .from("courses")
       .delete()
@@ -99,6 +115,9 @@ export async function deleteCourseWith(
     if (!data || data.length === 0) {
       return { ok: false, error: MESSAGE_NOT_FOUND };
     }
+
+    await removeDocumentObjects(client, user.userId, paths);
+    await runDocumentCleanup(client, now, user.userId);
     return { ok: true, data: { id: data[0].id } };
   } catch {
     return { ok: false, error: MESSAGE_GENERIC };

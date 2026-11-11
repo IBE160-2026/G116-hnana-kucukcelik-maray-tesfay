@@ -1,4 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { acknowledgeNoticeWith } from "@/features/account/notice";
+import {
+  BUCKET,
+  buildStoragePath,
+} from "@/features/documents/document-input";
+import { registerDocumentWith } from "@/features/documents/register";
+import { makeNumberedPdf } from "../helpers/pdf";
 import {
   MESSAGE_NOT_FOUND,
   MESSAGE_SESSION_GONE,
@@ -236,6 +244,69 @@ describe("courses without a session (anon)", () => {
       error: MESSAGE_SESSION_GONE,
     });
     expect(await readCourseA()).toEqual(rowA);
+  });
+});
+
+describe("deleting a Course with Documents (FR5)", () => {
+  it("leaves no Documents, pages or Storage objects", async () => {
+    const ack = await acknowledgeNoticeWith(userA.client);
+    expect(ack.ok).toBe(true);
+    const course = await createCourseWith(userA.client, { name: "Med filer" });
+    if (!course.ok) throw new Error(course.error);
+
+    const paths: string[] = [];
+    const ids: string[] = [];
+    for (let i = 1; i <= 3; i++) {
+      const id = randomUUID();
+      const path = buildStoragePath(userA.id, id, `uke${i}.pdf`);
+      const { error } = await userA.client.storage
+        .from(BUCKET)
+        .upload(path, makeNumberedPdf(i), { contentType: "application/pdf" });
+      expect(error).toBeNull();
+      const registered = await registerDocumentWith(userA.client, {
+        courseId: course.data.id,
+        storagePath: path,
+        fileName: `uke${i}.pdf`,
+      });
+      expect(registered.ok).toBe(true);
+      paths.push(path);
+      ids.push(id);
+    }
+
+    // B cannot delete it, and nothing of A's is removed.
+    expect(await deleteCourseWith(userB.client, { id: course.data.id })).toEqual(
+      { ok: false, error: MESSAGE_NOT_FOUND },
+    );
+    const admin = testAdminClient();
+    const listObjects = async () => {
+      const { data, error } = await admin.storage
+        .from(BUCKET)
+        .list(userA.id, { limit: 1000 });
+      expect(error).toBeNull();
+      return (data ?? []).map((entry) => entry.name);
+    };
+    expect(await listObjects()).toEqual(expect.arrayContaining(ids));
+
+    try {
+      expect(
+        await deleteCourseWith(userA.client, { id: course.data.id }),
+      ).toEqual({ ok: true, data: { id: course.data.id } });
+
+      const docs = await admin.from("documents").select("id").in("id", ids);
+      expect(docs.error).toBeNull();
+      expect(docs.data).toEqual([]);
+      const pages = await admin
+        .from("document_pages")
+        .select("id")
+        .in("document_id", ids);
+      expect(pages.error).toBeNull();
+      expect(pages.data).toEqual([]);
+      const remaining = await listObjects();
+      for (const id of ids) expect(remaining).not.toContain(id);
+    } finally {
+      // Deleting the user does not remove Storage objects.
+      await admin.storage.from(BUCKET).remove(paths);
+    }
   });
 });
 
