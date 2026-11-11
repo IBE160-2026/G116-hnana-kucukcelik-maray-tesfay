@@ -107,6 +107,10 @@ export function decodeUtf8(bytes: Uint8Array): string | null {
 // A PDF page "has text" with at least this many non-whitespace characters.
 const MIN_PAGE_TEXT_CHARS = 20;
 
+// The threshold deliberately rejects some genuine but thin slide decks (e.g.
+// slides with only a title). A lower threshold would let through scanned
+// documents whose only text is an overlaid page number ("Side 3"), and their
+// pages would then be stored and later sent to the AI as if they had text.
 /** True when more than half of the PDF's pages have no text. */
 export function isScanned(pageTexts: readonly string[]): boolean {
   const withoutText = pageTexts.filter(
