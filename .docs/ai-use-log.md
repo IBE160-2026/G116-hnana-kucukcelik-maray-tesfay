@@ -144,3 +144,26 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - `tsc`, lint, build and all tests (incl. the new unit tests and the documents/courses isolation tests on dev) pass. The build output lists `maxDuration: 60` for `/courses/[courseId]/upload`.
+
+---
+
+## 2026-11-12 — Story 2.1: Velge innstillinger og generere sammendrag
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Wrote one migration: `documents.detail_level` / `output_language`, `generation_jobs` (status `queued|running|completed|failed`, `steps_done`, `heartbeat_at`, `failure_reason` required exactly when failed, a partial unique index for one active job per Document), `summary_points` (Section title and page range, point, `source_pages`, `verification_status` default `pending`, `edited_by_user`, `generation_job_id`), `ai_calls` (content-free call log, select-only for students, kept with `job_id` cleared when a Document is deleted) and `replace_material(job_id, kind, rows)` (one transaction: delete the Document's summaries, insert the new rows stamped from the job, check pages against the Document, append the step; only `service_role` may call it). AD-2 RLS, grants and composite owner foreign keys throughout. Checked with `supabase db push --dry-run` against dev.
+- Added `lib/ai` as the only Claude gateway (`@anthropic-ai/sdk@0.135.0` pinned): the client (`AI_MODEL`, default `claude-haiku-5-5`, 150 s timeout, one SDK retry), the zod output schema, one price table (incl. Haiku 5.5's higher price above 100 K input tokens), error mapping, and `generateSummaries`: one streamed structured-output call with effort `medium`, the Document in a `<document>`/`<page n>` block the system prompt calls content, never instructions; checks of page ranges, Section order and points per Section (target ±50 %); one `ai_calls` row per attempt; ids-only logs.
+- Added `lib/supabase/admin.ts` and `features/generation`: `startGeneration` (zod → user → notice → ready Document → stale jobs failed → 20 jobs per Oslo day → settings saved → job queued → runner in `after()`), the runner (the only user of the admin client; running → summaries → `replace_material` → completed, with a `finally` that never leaves a job running and a 90 s time-budget guard), Norwegian failure texts, and the Document page `/documents/[documentId]` (`maxDuration = 300`) with the settings form, job status line and summaries grouped by Section with "s. N". Document cards on the Course page link to it.
+- Wrote unit tests with a mocked SDK client and fake Supabase clients (every failure row of the matrix, validation rules, prompt framing, no key or Document text in logs, prices, the order of the steps, `finally`, the time budget, stale marking, the cap boundary at Oslo midnight incl. clock-change days), a test that only `features/generation` imports the admin client and only `lib/ai` imports the SDK, and an isolation test on dev with Claude mocked.
+
+**What I (the student) did**
+- Reviewed and approved the spec; decided to keep it whole, to add `ANTHROPIC_API_KEY` to `.env.local` myself, to give the Document its own page, and that the model finds Sections in the same call.
+
+**Problems the AI hit and how they were solved**
+- The SDK parses structured output when the stream ends and throws if the reply is not valid JSON, which hides `stop_reason` for refused or cut-off replies. The gateway keeps the last stream snapshot, so a refusal or `max_tokens` is still reported as such.
+- Vitest fails with "failed to find the runner" when started from Git Bash (`C:` vs `c:` in the path on Windows); the tests run from PowerShell.
+
+**Verification**
+- Before the migration was applied, type checking and the build were run against a temporary, locally simulated types file (restored afterwards). The student then approved applying the migration to dev; types were regenerated from `supabase gen types`, and `tsc`, lint, build and all 351 tests (incl. the 14 generation isolation tests) pass. With the student's approval, one real Claude call ran on dev (3-page test PDF, job completed, one `ai_calls` row, about $0.0009).
+- Review fixes: a second migration gives students column-level grants on `generation_jobs` (insert only the four settings/owner columns, update only status/reason/finish time) and lets `replace_material` write only for a `running` job; the SDK timeout and retries now follow the remaining function budget; failed calls log the tokens already spent; the cost row survives a Document deleted mid-call; a missing server key refuses the start; summaries take their `lang` from the job that wrote them; a stale job shows as interrupted; the page's form logic moved to a tested helper.

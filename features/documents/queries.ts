@@ -47,3 +47,37 @@ function isStatus(value: string): value is DocumentStatus {
 function toStatus(value: string): DocumentStatus {
   return isStatus(value) ? value : "extraction_failed";
 }
+
+export type DocumentDetails = DocumentSummary & {
+  detected_language: string | null;
+  detail_level: string | null;
+  output_language: string | null;
+};
+
+/**
+ * One of the caller's Documents with its settings, or null for an unknown,
+ * foreign or malformed id. A stale `extracting` Document is shown as
+ * `extraction_failed`, as in listDocuments. Throws on a database error.
+ */
+export async function getDocument(
+  client: DocumentsClient,
+  documentId: string,
+  now: Date = new Date(),
+): Promise<DocumentDetails | null> {
+  if (!uuidSchema.safeParse(documentId).success) return null;
+  const { data, error } = await client
+    .from("documents")
+    .select(
+      "id, course_id, file_name, page_count, status, created_at, detected_language, detail_level, output_language",
+    )
+    .eq("id", documentId)
+    .maybeSingle();
+  if (error) throw new Error(`getDocument failed: ${error.code}`);
+  if (!data) return null;
+  return {
+    ...data,
+    status: isStaleExtracting(data, now)
+      ? "extraction_failed"
+      : toStatus(data.status),
+  };
+}
