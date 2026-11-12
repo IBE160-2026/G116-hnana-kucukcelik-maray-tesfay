@@ -14,6 +14,56 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_calls: {
+        Row: {
+          cost_estimate_usd: number
+          created_at: string
+          duration_ms: number
+          id: string
+          input_tokens: number
+          job_id: string | null
+          kind: string
+          model: string
+          outcome: string
+          output_tokens: number
+          user_id: string
+        }
+        Insert: {
+          cost_estimate_usd?: number
+          created_at?: string
+          duration_ms?: number
+          id?: string
+          input_tokens?: number
+          job_id?: string | null
+          kind: string
+          model: string
+          outcome: string
+          output_tokens?: number
+          user_id: string
+        }
+        Update: {
+          cost_estimate_usd?: number
+          created_at?: string
+          duration_ms?: number
+          id?: string
+          input_tokens?: number
+          job_id?: string | null
+          kind?: string
+          model?: string
+          outcome?: string
+          output_tokens?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_calls_job_owner_fkey"
+            columns: ["job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "generation_jobs"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       courses: {
         Row: {
           created_at: string
@@ -71,9 +121,11 @@ export type Database = {
         Row: {
           course_id: string
           created_at: string
+          detail_level: string | null
           detected_language: string | null
           file_name: string
           id: string
+          output_language: string | null
           page_count: number | null
           size_bytes: number
           status: string
@@ -83,9 +135,11 @@ export type Database = {
         Insert: {
           course_id: string
           created_at?: string
+          detail_level?: string | null
           detected_language?: string | null
           file_name: string
           id?: string
+          output_language?: string | null
           page_count?: number | null
           size_bytes: number
           status?: string
@@ -95,9 +149,11 @@ export type Database = {
         Update: {
           course_id?: string
           created_at?: string
+          detail_level?: string | null
           detected_language?: string | null
           file_name?: string
           id?: string
+          output_language?: string | null
           page_count?: number | null
           size_bytes?: number
           status?: string
@@ -110,6 +166,56 @@ export type Database = {
             columns: ["course_id", "user_id"]
             isOneToOne: false
             referencedRelation: "courses"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      generation_jobs: {
+        Row: {
+          created_at: string
+          detail_level: string
+          document_id: string
+          failure_reason: string | null
+          finished_at: string | null
+          heartbeat_at: string
+          id: string
+          output_language: string
+          status: string
+          steps_done: string[]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          detail_level: string
+          document_id: string
+          failure_reason?: string | null
+          finished_at?: string | null
+          heartbeat_at?: string
+          id?: string
+          output_language: string
+          status?: string
+          steps_done?: string[]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          detail_level?: string
+          document_id?: string
+          failure_reason?: string | null
+          finished_at?: string | null
+          heartbeat_at?: string
+          id?: string
+          output_language?: string
+          status?: string
+          steps_done?: string[]
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "generation_jobs_document_owner_fkey"
+            columns: ["document_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
             referencedColumns: ["id", "user_id"]
           },
         ]
@@ -132,12 +238,84 @@ export type Database = {
         }
         Relationships: []
       }
+      summary_points: {
+        Row: {
+          created_at: string
+          document_id: string
+          edited_by_user: boolean
+          generation_job_id: string
+          id: string
+          point_index: number
+          section_first_page: number
+          section_index: number
+          section_last_page: number
+          section_title: string
+          source_pages: number[]
+          text: string
+          unverified_reason: string | null
+          user_id: string
+          verification_status: string
+        }
+        Insert: {
+          created_at?: string
+          document_id: string
+          edited_by_user?: boolean
+          generation_job_id: string
+          id?: string
+          point_index: number
+          section_first_page: number
+          section_index: number
+          section_last_page: number
+          section_title: string
+          source_pages: number[]
+          text: string
+          unverified_reason?: string | null
+          user_id: string
+          verification_status?: string
+        }
+        Update: {
+          created_at?: string
+          document_id?: string
+          edited_by_user?: boolean
+          generation_job_id?: string
+          id?: string
+          point_index?: number
+          section_first_page?: number
+          section_index?: number
+          section_last_page?: number
+          section_title?: string
+          source_pages?: number[]
+          text?: string
+          unverified_reason?: string | null
+          user_id?: string
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "summary_points_document_owner_fkey"
+            columns: ["document_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "summary_points_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "generation_jobs"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      replace_material: {
+        Args: { job_id: string; kind: string; rows: Json }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never
