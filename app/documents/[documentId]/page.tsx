@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { getDocument } from "@/features/documents";
 import {
   GenerationForm,
-  JobStatusLine,
+  JobProgress,
   SummaryList,
   formState,
   getLatestJob,
@@ -14,8 +14,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 
-// Also the timeout of startGeneration on this page and of the job it runs
-// in after() (AD-6).
+// Also the timeout of startGeneration / retryGeneration on this page and of
+// the job they run in after() (AD-6).
 export const maxDuration = 300;
 
 type Params = Promise<{ documentId: string }>;
@@ -40,7 +40,8 @@ async function DocumentContent({ params }: { params: Params }) {
     getLatestJob(supabase, document.id),
     listSummarySections(supabase, document.id),
   ]);
-  const form = formState(document, job, new Date());
+  const now = new Date();
+  const form = formState(document, job, now);
 
   return (
     <>
@@ -63,7 +64,7 @@ async function DocumentContent({ params }: { params: Params }) {
         <p>Dokumentet er ikke klart ennå.</p>
       ) : (
         <>
-          {job && <JobStatusLine job={job} stale={form.staleJob} />}
+          {job && <JobProgress key={job.id} job={job} serverNow={now.getTime()} />}
           {form.showForm && (
             <GenerationForm
               documentId={document.id}

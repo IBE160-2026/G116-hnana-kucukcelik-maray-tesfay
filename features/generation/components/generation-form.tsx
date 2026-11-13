@@ -3,12 +3,13 @@
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import { startGeneration } from "../actions";
-import { MESSAGE_GENERIC } from "../messages";
+import { MESSAGE_GENERIC, MESSAGE_STARTED } from "../messages";
 
 // The settings form on the Document page (FR-10): Detail Level and Output
 // Language, then "Lag studiemateriell". Errors show inline, never as a
-// toast. Progress, retry and stale display are Story 2.2.
+// toast; a successful start shows the "Du kan gå videre" toast (Story 2.2).
 
 type DetailLevel = "kort" | "standard" | "detaljert";
 type OutputLanguage = "nb" | "en";
@@ -53,8 +54,12 @@ export function GenerationForm({
         detailLevel,
         outputLanguage,
       });
-      if (result.ok) router.refresh();
-      else setError(result.error);
+      if (result.ok) {
+        toast(MESSAGE_STARTED);
+        router.refresh();
+      } else {
+        setError(result.error);
+      }
     } catch {
       setError(MESSAGE_GENERIC);
     } finally {

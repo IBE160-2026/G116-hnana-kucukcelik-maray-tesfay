@@ -469,7 +469,7 @@ So that I'm never left wondering whether something is happening.
 
 **Given** the job runner
 **When** it is about to start a step
-**Then** it stops silently with a `job_cancelled` log if the job row is gone, updates `heartbeat_at`, and fails the job with "tidsgrense – prøv igjen" if less than 60 s of function time remains (AD-6)
+**Then** it stops silently with a `job_cancelled` log if the job row is gone, updates `heartbeat_at`, and fails the job with "tidsgrense – prøv igjen" if less than 90 s of function time remains (AD-6; 90 s decided 2026-11-13, see spec-2-2-fremdrift-retry.md)
 
 **Given** a step that errors
 **When** the job fails

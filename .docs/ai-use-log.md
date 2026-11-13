@@ -167,3 +167,26 @@ session. Kept for the IBE160 portfolio (NFR12).
 **Verification**
 - Before the migration was applied, type checking and the build were run against a temporary, locally simulated types file (restored afterwards). The student then approved applying the migration to dev; types were regenerated from `supabase gen types`, and `tsc`, lint, build and all 351 tests (incl. the 14 generation isolation tests) pass. With the student's approval, one real Claude call ran on dev (3-page test PDF, job completed, one `ai_calls` row, about $0.0009).
 - Review fixes: a second migration gives students column-level grants on `generation_jobs` (insert only the four settings/owner columns, update only status/reason/finish time) and lets `replace_material` write only for a `running` job; the SDK timeout and retries now follow the remaining function budget; failed calls log the tokens already spent; the cost row survives a Document deleted mid-call; a missing server key refuses the start; summaries take their `lang` from the job that wrote them; a stale job shows as interrupted; the page's form logic moved to a tested helper.
+
+---
+
+## 2026-11-13 — Story 2.2: Følge fremdriften, og prøve igjen når noe feiler
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Added `GENERATION_STEPS` (today only `summaries`; labels for all five steps) and a pure `stepStates(job, now)` in `features/generation/steps.ts`, used by both the runner and the Document page: "ferdig", "pågår", "I kø" or "venter" per step, and a stale job (heartbeat older than 6 minutes) shown as failed with "tidsgrense – prøv igjen" (`REASON_STALE` now uses the same words as the runner's time limit).
+- Turned the runner into a loop over the steps. Before each step it re-reads the job row (gone → logs `job_cancelled` and stops without writing), updates `heartbeat_at`, and fails the job with "tidsgrense – prøv igjen" if less than 90 s of the 300 s budget remain. Steps already in `steps_done` are skipped, so a retried job resumes where it stopped. Story 2.1's per-call guard stays.
+- Added `retryGeneration(jobId)` (zod → user → notice → server config → the `retry_generation_job` RPC → runner in `after()`), with a Norwegian message for each refusal. The retry reuses the job row, so it never counts against the 20-per-day cap.
+- Replaced the static status line with `JobProgress`, a client component that follows the job row through Supabase Realtime (no polling), refreshes the page when the job ends so the summaries appear, shows "Prøv igjen" on a failed or stale job, and announces finished steps once through a single polite `aria-live` region. Added the stock shadcn `sonner` toast (`sonner` pinned at 2.0.8) with "Du kan gå videre, vi jobber i bakgrunnen." after a start or retry.
+- Wrote unit tests (step states and announcements, the per-step checks in the runner, the retry action's order of checks and messages) and extended the isolation test on dev (retry of failed and stale jobs on the same row with the job count unchanged; completed, fresh, older, not-ready and other users' jobs refused; Realtime delivers A's job update to A and nothing to B).
+
+**What I (the student) did**
+- Reviewed and approved the spec; chose Realtime over polling, 90 s instead of 60 s before a step, and one text ("tidsgrense – prøv igjen") for a stale job; approved applying the migration to dev.
+
+**Problems the AI hit and how they were solved**
+- `npx shadcn add sonner` stopped at an interactive React 19 peer-dependency prompt. `sonner` was installed with an exact version, and the stock `sonner.tsx` was taken unchanged from the shadcn registry (new-york style).
+- An isolation test that set a Document back to `extracting` failed on the check constraint that allows `detected_language` only on ready Documents; the test now clears and restores it.
+
+**Verification**
+- `tsc`, `npm run lint`, `npm run build` and `npx vitest run` from PowerShell (26 files, 417 tests, incl. the retry and Realtime isolation tests on dev) pass. The browser checks (live steps, toast, leaving and coming back, "Prøv igjen", screen reader) are the student's.

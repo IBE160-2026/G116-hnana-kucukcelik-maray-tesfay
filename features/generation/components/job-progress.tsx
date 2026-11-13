@@ -1,0 +1,249 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { createClient } from "@/lib/supabase/client";
+import { CheckCircle2, Circle, Clock, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
+import { retryGeneration } from "../actions";
+import {
+  MESSAGE_GENERIC,
+  MESSAGE_REALTIME_DOWN,
+  MESSAGE_RETRY_LIMIT,
+  MESSAGE_STARTED,
+} from "../messages";
+import {
+  STEP_STATE_TEXT,
+  announcementFor,
+  canRetry,
+  effectiveNow,
+  parseJobPayload,
+  pickNewerRow,
+  shouldRefreshOnEnd,
+  stepStates,
+  type JobRowForSteps,
+  type JobView,
+  type StepState,
+} from "../steps";
+
+// The job's steps on the Document page (FR-15, UX-DR11, UX-DR12). The page
+// renders it with the job row from the server; this component then follows
+// the row live through Supabase Realtime (AD-13: postgres_changes UPDATE on
+// generation_jobs, filtered by id; RLS limits the events to the caller's own
+// rows). No polling: if the subscription fails, a line asks for a reload.
+// On completed/failed it refreshes the page so the summaries re-render. One
+// polite live region, rendered while empty, announces finished steps and the
+// end of the job; there is no other live region for job state.
+
+const STATUS_TEXT: Record<JobView["status"], string> = {
+  queued: "Studiemateriellet står i kø.",
+  running: "Studiemateriellet lages nå.",
+  completed: "Studiemateriellet er klart.",
+  failed: "Det gikk ikke å lage studiemateriellet.",
+};
+
+/** A queued/running job is checked for staleness on the local clock. */
+const CLOCK_TICK_MS = 30_000;
+
+function StepIcon({ state }: { state: StepState }) {
+  const className = "h-4 w-4 shrink-0";
+  switch (state) {
+    case "done":
+      return <CheckCircle2 aria-hidden="true" className={className} />;
+    case "active":
+      return <Loader2 aria-hidden="true" className={`${className} motion-safe:animate-spin`} />;
+    case "queued":
+      return <Clock aria-hidden="true" className={className} />;
+    default:
+      return <Circle aria-hidden="true" className={className} />;
+  }
+}
+
+type JobRow = JobRowForSteps & { id: string };
+
+/** Clear the region, then set the text, so a repeated text is announced again. */
+const ANNOUNCE_DELAY_MS = 100;
+
+export function JobProgress({ job, serverNow }: { job: JobRow; serverNow: number }) {
+  const router = useRouter();
+  const headingId = useId();
+  const errorId = useId();
+  const [row, setRow] = useState<JobRow>(job);
+  const [propJob, setPropJob] = useState<JobRow>(job);
+  // The offset between the server's and the browser's clock, measured once
+  // at mount and used for every tick and event.
+  const [clockBase] = useState(() => ({ serverNow, mountedAt: Date.now() }));
+  const [now, setNow] = useState(serverNow);
+  const [realtimeDown, setRealtimeDown] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const busy = useRef(false);
+  const pending = useRef<{ timer?: ReturnType<typeof setTimeout> }>({});
+
+  // A newer row from the server (router.refresh) wins over the live copy.
+  if (job !== propJob) {
+    setPropJob(job);
+    setRow(pickNewerRow(job, row));
+  }
+
+  const view = stepStates(row, new Date(now));
+  const previous = useRef(view);
+  const active = view.status === "queued" || view.status === "running";
+
+  // Live updates of this job row.
+  const jobId = job.id;
+  useEffect(() => {
+    const tick = () =>
+      setNow(effectiveNow(clockBase.serverNow, clockBase.mountedAt, Date.now()));
+    const merge = (candidate: JobRowForSteps) => {
+      setRow((current) => pickNewerRow({ ...candidate, id: jobId }, current));
+      tick();
+    };
+    let closing = false;
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`generation-job-${jobId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "generation_jobs",
+          filter: `id=eq.${jobId}`,
+        },
+        (payload) => {
+          const next = parseJobPayload(payload.new);
+          if (next) merge(next);
+        },
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          setRealtimeDown(false);
+          // Changes between the server render and now were not delivered;
+          // read the row once and keep it if it is newer.
+          supabase
+            .from("generation_jobs")
+            .select("status, steps_done, failure_reason, heartbeat_at, retry_count")
+            .eq("id", jobId)
+            .maybeSingle()
+            .then(
+              ({ data }) => {
+                const next = closing ? null : parseJobPayload(data);
+                if (next) merge(next);
+              },
+              () => {},
+            );
+        } else if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          (status === "CLOSED" && !closing)
+        ) {
+          setRealtimeDown(true);
+        }
+      });
+    return () => {
+      closing = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [jobId, clockBase]);
+
+  // The local clock, so a job that stops without an update shows as stale.
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(
+      () => setNow(effectiveNow(clockBase.serverNow, clockBase.mountedAt, Date.now())),
+      CLOCK_TICK_MS,
+    );
+    return () => clearInterval(timer);
+  }, [active, clockBase]);
+
+  // No announcement after unmount.
+  useEffect(() => {
+    const state = pending.current;
+    return () => clearTimeout(state.timer);
+  }, []);
+
+  // Announce changes once; refresh the page when the job ends.
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = view;
+    const text = announcementFor(before, view);
+    if (text) {
+      clearTimeout(pending.current.timer);
+      setAnnouncement("");
+      pending.current.timer = setTimeout(() => setAnnouncement(text), ANNOUNCE_DELAY_MS);
+    }
+    if (shouldRefreshOnEnd(before, view)) router.refresh();
+  }, [view, router]);
+
+  const retry = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setRetryError(null);
+    setRetrying(true);
+    try {
+      const result = await retryGeneration(job.id);
+      if (result.ok) {
+        toast(MESSAGE_STARTED);
+        router.refresh();
+      } else {
+        setRetryError(result.error);
+      }
+    } catch {
+      setRetryError(MESSAGE_GENERIC);
+    } finally {
+      busy.current = false;
+      setRetrying(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2 text-sm">
+      <h2 id={headingId} className="text-base font-medium">
+        Fremdrift
+      </h2>
+      <p className="font-medium">{STATUS_TEXT[view.status]}</p>
+      <ul className="flex flex-col gap-1">
+        {view.steps.map((step) => (
+          <li key={step.step} className="flex items-center gap-2">
+            <StepIcon state={step.state} />
+            <span>
+              {step.label} — {STEP_STATE_TEXT[step.state]}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {view.status === "failed" && (
+        <div className="flex flex-col items-start gap-2">
+          {view.failureReason && <p>{view.failureReason}</p>}
+          {canRetry(row) ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={retry}
+              aria-disabled={retrying}
+              aria-describedby={retryError ? errorId : undefined}
+            >
+              {retrying ? "Starter …" : "Prøv igjen"}
+            </Button>
+          ) : (
+            <p>{MESSAGE_RETRY_LIMIT}</p>
+          )}
+          {retryError && (
+            <p id={errorId} role="alert" className="text-destructive">
+              {retryError}
+            </p>
+          )}
+        </div>
+      )}
+      {active && realtimeDown && (
+        <p className="text-muted-foreground">{MESSAGE_REALTIME_DOWN}</p>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+    </section>
+  );
+}

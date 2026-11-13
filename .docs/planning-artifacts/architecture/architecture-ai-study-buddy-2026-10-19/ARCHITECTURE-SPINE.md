@@ -123,7 +123,7 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
   - **Before each step, the runner:**
     - stops silently if the job row no longer exists, logging `job_cancelled`;
     - updates `heartbeat_at`;
-    - fails the job with reason "tidsgrense – prøv igjen" if less than 60 s of the function's time remains.
+    - fails the job with reason "tidsgrense – prøv igjen" if less than 90 s of the function's time remains (90 s rather than 60 s, decided in Story 2.2: the value verified safe in Story 2.1, with more margin before a kill mid-call).
   - **Writing a step's output.**
     - Each step writes its output through one Postgres function, `replace_material(job_id, kind, rows jsonb)`.
     - In one transaction, it deletes that kind's rows for the Document, inserts the new rows and appends the step to `steps_done`. Running a step again is therefore safe.
@@ -237,7 +237,7 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
   - **Vercel region.** Vercel Functions are pinned to `arn1` (Stockholm), next to the database.
   - **Schema changes.**
     - The schema changes only through SQL files in `supabase/migrations/`, applied with the Supabase CLI to dev first and then to prod. The dashboard is never used for schema edits.
-    - `generation_jobs` is added to the `supabase_realtime` publication if Realtime is chosen (see Deferred).
+    - `generation_jobs` is added to the `supabase_realtime` publication (Realtime was chosen; see Deferred), by migration `20261113120000_generation_progress.sql`.
   - **Which project each environment uses.** Vercel Production uses prod. Vercel Preview and local `next dev` use dev.
   - **Secrets.** Secrets live in `.env.local` (git-ignored) and in Vercel environment variables, never in committed files.
 
@@ -394,7 +394,7 @@ tests/                  # vitest (unit, isolation) + e2e (playwright)
 ## Deferred
 
 - **Queue service (Inngest / Trigger.dev):** adopt only if real Documents keep failing on the 300-second Vercel limit after retries. The AD-6 job model stays the same either way.
-- **Realtime or polling for job status:** decide when FR-15 is built. Either way, the client reads only the job row (AD-6). Realtime additionally needs the publication step in AD-13.
+- **Realtime or polling for job status:** decided 2026-11-13 (Story 2.2): **Realtime**. `generation_jobs` is in the `supabase_realtime` publication (migration `20261113120000_generation_progress.sql`), and the Document page subscribes to its job row; RLS limits every subscriber to their own rows. No polling; if the subscription fails, the page asks the student to reload. Either way, the client reads only the job row (AD-6).
 - **Final model choice:** Haiku 5.5 is the default. Switch `AI_MODEL` to Sonnet 5.5 if the SM-2 review or the Norwegian quality check (NFR-7) fails, after re-checking the §6.2 cost cap. The estimate leaves out thinking tokens, Haiku costs 5x above 100K prompt tokens, and the five steps do not share one cache entry, so measure real `ai_calls` costs on the first 30-page Document.
 - **Processing Notice text (FR-8):** before writing it, confirm Anthropic's current API retention period and no-training terms from primary sources. The notice must name the provider, say that AI processing happens outside the EU, and warn against uploading third-party personal data. This blocks the FR-8 text, not the build.
 - **Column-level schema, prompt text, segment size for `.txt`/`.md`:** owned by the migrations and the code.
