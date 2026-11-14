@@ -2,13 +2,35 @@
 // The runner and the admin client stay internal (AD-3).
 
 export { retryGeneration, startGeneration } from "./actions";
-export { getLatestJob, listSummarySections } from "./queries";
-export type { GenerationJob, JobStatus, SummarySectionView } from "./queries";
+export {
+  getLatestJob,
+  listFlashcards,
+  listKeyConcepts,
+  listMaterialKinds,
+  listSummarySections,
+} from "./queries";
+export type {
+  ContentLanguage,
+  StoredMaterialKind,
+  FlashcardView,
+  GenerationJob,
+  JobStatus,
+  KeyConceptView,
+  SummarySectionView,
+} from "./queries";
 export { isStaleJob } from "./cap";
 export { formState } from "./form-state";
 export type { FormState } from "./form-state";
 export { GenerationForm } from "./components/generation-form";
 export { JobProgress } from "./components/job-progress";
-export { GENERATION_STEPS, STEP_LABELS, stepStates } from "./steps";
-export type { GenerationStep, JobView, StepState } from "./steps";
+export {
+  GENERATION_STEPS,
+  STEP_LABELS,
+  STEP_ROUTES,
+  stepHref,
+  stepStates,
+} from "./steps";
+export type { GenerationStep, JobView, MaterialStep, StepState } from "./steps";
 export { SummaryList } from "./components/summary-list";
+export { KeyConceptList } from "./components/key-concept-list";
+export { FlashcardList } from "./components/flashcard-list";

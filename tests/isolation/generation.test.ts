@@ -17,15 +17,30 @@ import {
   MESSAGE_NOT_RETRYABLE,
   MESSAGE_RETRY_LIMIT,
   REASON_STALE,
+  REASON_TIME_BUDGET,
 } from "@/features/generation/messages";
 import { retryGenerationWith } from "@/features/generation/retry";
 import { getDocument } from "@/features/documents/queries";
-import { getLatestJob, listSummarySections } from "@/features/generation/queries";
+import {
+  getLatestJob,
+  listFlashcards,
+  listKeyConcepts,
+  listMaterialKinds,
+  listSummarySections,
+} from "@/features/generation/queries";
 import { runJob } from "@/features/generation/runner";
 import { startGenerationWith } from "@/features/generation/start";
+import { parseJobPayload, stepStates } from "@/features/generation/steps";
 import type { AiClient } from "@/lib/ai/client";
+import type { Json } from "@/lib/supabase/database.types";
+import { generateFlashcards } from "@/lib/ai/flashcards";
+import { generateKeyConcepts } from "@/lib/ai/key-concepts";
 import { generateSummaries } from "@/lib/ai/summaries";
-import type { SummariesOutput } from "@/lib/ai/schemas";
+import type {
+  FlashcardsOutput,
+  KeyConceptsOutput,
+  SummariesOutput,
+} from "@/lib/ai/schemas";
 import { makeNumberedPdf } from "../helpers/pdf";
 import {
   deleteTestUsers,
@@ -45,7 +60,12 @@ import {
 // appends steps_done once. Story 2.2: retry_generation_job resets a failed
 // or stale job on the same row (no new row, cap unchanged) and refuses
 // completed / fresh / older jobs, not-ready Documents and other users;
-// Realtime delivers a job's UPDATE to its owner only.
+// Realtime delivers a job's UPDATE to its owner only. Story 2.3: a new job
+// plans and runs summaries, key_concepts and flashcards; old-style rows get
+// {summaries}; B cannot read A's key concepts or flashcards; replace_material
+// refuses an unplanned kind; a time-budget stop leaves retry_count alone, a
+// real failure or stale job increments it. Every runJob here goes through
+// runMocked, so no test can reach the real Claude API.
 
 const PAGES = 3;
 const created: string[] = [];
@@ -80,27 +100,72 @@ const OUTPUT: SummariesOutput = {
   ],
 };
 
-/** A fake SDK client that answers with OUTPUT. */
-const fakeAi = {
-  messages: {
-    stream: () => ({
-      on() {
-        return this;
-      },
-      async finalMessage() {
-        return {
-          stop_reason: "end_turn",
-          stop_details: null,
-          usage: { input_tokens: 900, output_tokens: 400 },
-          parsed_output: OUTPUT,
-        };
-      },
-    }),
-  },
-} as unknown as AiClient;
+// Story 2.3: Key Concepts out of page order with a duplicate term, and 6
+// cards (3 pages → 5–10 accepted).
+const CONCEPTS_OUTPUT: KeyConceptsOutput = {
+  concepts: [
+    { term: "Funksjonell avhengighet", definition: "Kort forklart. Brukes f.eks. i 3NF.", source_pages: [3] },
+    { term: "Normalisering", definition: "Å dele opp tabeller.", source_pages: [1, 2] },
+    { term: " normalisering ", definition: "Duplikat.", source_pages: [1] },
+    { term: "Primærnøkkel", definition: "Identifiserer en rad.", source_pages: [2] },
+  ],
+};
+
+const CARDS_OUTPUT: FlashcardsOutput = {
+  cards: Array.from({ length: 6 }, (_, i) => ({
+    front: `Spørsmål ${i + 1}?`,
+    back: `Svar ${i + 1}.`,
+    source_pages: [(i % PAGES) + 1],
+  })),
+};
+
+/** A fake SDK client that answers with `output`. */
+function fakeAiWith(output: unknown): AiClient {
+  return {
+    messages: {
+      stream: () => ({
+        on() {
+          return this;
+        },
+        async finalMessage() {
+          return {
+            stop_reason: "end_turn",
+            stop_details: null,
+            usage: { input_tokens: 900, output_tokens: 400 },
+            parsed_output: output,
+          };
+        },
+      }),
+    },
+  } as unknown as AiClient;
+}
+
+const fakeAi = fakeAiWith(OUTPUT);
 
 const mockedGenerate: typeof generateSummaries = (input, ctx) =>
   generateSummaries(input, { ...ctx, client: fakeAi });
+const mockedKeyConcepts: typeof generateKeyConcepts = (input, ctx) =>
+  generateKeyConcepts(input, { ...ctx, client: fakeAiWith(CONCEPTS_OUTPUT) });
+const mockedFlashcards: typeof generateFlashcards = (input, ctx) =>
+  generateFlashcards(input, { ...ctx, client: fakeAiWith(CARDS_OUTPUT) });
+
+/**
+ * runJob with all three calls mocked at the lib/ai boundary, so no test
+ * can reach the real Claude API.
+ */
+function runMocked(
+  jobId: string,
+  overrides: Partial<Parameters<typeof runJob>[1]> = {},
+): Promise<void> {
+  return runJob(jobId, {
+    startedAt: Date.now(),
+    db: testAdminClient(),
+    generate: mockedGenerate,
+    generateKeyConcepts: mockedKeyConcepts,
+    generateFlashcards: mockedFlashcards,
+    ...overrides,
+  });
+}
 
 async function uploadAndRegister(user: TestUser, pages: number): Promise<string> {
   const documentId = randomUUID();
@@ -167,13 +232,23 @@ afterAll(async () => {
 });
 
 describe("generation: owner (positive control)", () => {
-  it("A starts a job: settings saved, job queued, then completed with summary points", async () => {
+  it("A starts a job: settings saved, job queued, then completed with all three planned steps", async () => {
     const { result, scheduled } = await start(userA, documentA);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     jobA = result.data.jobId;
     expect(scheduled).toBe(jobA);
     expect((await jobRow(jobA))?.status).toBe("queued");
+    // Story 2.3: the planned steps are frozen on the new row.
+    const planned = await testAdminClient()
+      .from("generation_jobs")
+      .select("planned_steps, failure_code")
+      .eq("id", jobA)
+      .single();
+    expect(planned.data).toEqual({
+      planned_steps: ["summaries", "key_concepts", "flashcards"],
+      failure_code: null,
+    });
 
     const { data: doc } = await userA.client
       .from("documents")
@@ -182,14 +257,10 @@ describe("generation: owner (positive control)", () => {
       .single();
     expect(doc).toEqual({ detail_level: "standard", output_language: "nb" });
 
-    await runJob(jobA, {
-      startedAt: Date.now(),
-      db: testAdminClient(),
-      generate: mockedGenerate,
-    });
+    await runMocked(jobA);
     expect(await jobRow(jobA)).toEqual({
       status: "completed",
-      steps_done: ["summaries"],
+      steps_done: ["summaries", "key_concepts", "flashcards"],
       failure_reason: null,
       user_id: userA.id,
     });
@@ -214,20 +285,58 @@ describe("generation: owner (positive control)", () => {
     });
     expect(points?.every((p) => p.user_id === userA.id)).toBe(true);
 
+    // Key Concepts: duplicate dropped, ordered by lowest source page.
+    const { data: concepts, error: conceptsError } = await userA.client
+      .from("key_concepts")
+      .select("position, term, source_pages, user_id, verification_status, edited_by_user, generation_job_id")
+      .eq("document_id", documentA)
+      .order("position");
+    expect(conceptsError).toBeNull();
+    expect(concepts?.map((c) => [c.position, c.term, c.source_pages])).toEqual([
+      [0, "Normalisering", [1, 2]],
+      [1, "Primærnøkkel", [2]],
+      [2, "Funksjonell avhengighet", [3]],
+    ]);
+    expect(concepts?.[0]).toMatchObject({
+      user_id: userA.id,
+      verification_status: "pending",
+      edited_by_user: false,
+      generation_job_id: jobA,
+    });
+
+    const { data: cards, error: cardsError } = await userA.client
+      .from("flashcards")
+      .select("position, front, back, source_pages, user_id, verification_status, generation_job_id")
+      .eq("document_id", documentA)
+      .order("position");
+    expect(cardsError).toBeNull();
+    expect(cards).toHaveLength(6);
+    expect(cards?.[0]).toEqual({
+      position: 0,
+      front: "Spørsmål 1?",
+      back: "Svar 1.",
+      source_pages: [1],
+      user_id: userA.id,
+      verification_status: "pending",
+      generation_job_id: jobA,
+    });
+
+    // One ai_calls row per call: three steps, three rows.
     const { data: calls } = await userA.client
       .from("ai_calls")
       .select("user_id, kind, job_id, input_tokens, output_tokens, outcome")
       .eq("job_id", jobA);
-    expect(calls).toEqual([
-      {
+    expect(calls).toHaveLength(3);
+    for (const call of calls ?? []) {
+      expect(call).toEqual({
         user_id: userA.id,
         kind: "generation",
         job_id: jobA,
         input_tokens: 900,
         output_tokens: 400,
         outcome: "success",
-      },
-    ]);
+      });
+    }
   });
 
   it("a second active job for the same Document is refused by the index", async () => {
@@ -246,11 +355,7 @@ describe("generation: owner (positive control)", () => {
     expect(direct.error?.code).toBe("23505");
     // Leave no active job behind.
     if (first.result.ok) {
-      await runJob(first.result.data.jobId, {
-        startedAt: Date.now(),
-        db: testAdminClient(),
-        generate: mockedGenerate,
-      });
+      await runMocked(first.result.data.jobId);
       expect((await jobRow(first.result.data.jobId))?.status).toBe("completed");
     }
   });
@@ -280,12 +385,15 @@ describe("generation: owner (positive control)", () => {
       status: "failed",
       failure_reason: REASON_STALE,
     });
+    // Story 2.3: marked stale by the student's own client, with code stale.
+    const code = await testAdminClient()
+      .from("generation_jobs")
+      .select("failure_code")
+      .eq("id", staleId)
+      .single();
+    expect(code.data?.failure_code).toBe("stale");
     if (next.result.ok) {
-      await runJob(next.result.data.jobId, {
-        startedAt: Date.now(),
-        db: testAdminClient(),
-        generate: mockedGenerate,
-      });
+      await runMocked(next.result.data.jobId);
     }
   });
 
@@ -349,6 +457,69 @@ describe("generation: queries for the Document page", () => {
     );
     expect(sections[1].points[0].sourcePages).toEqual([2, 3]);
     expect(await listSummarySections(userB.client, otherDocumentA)).toEqual([]);
+  });
+
+  it("Story 2.3: lists Key Concepts and Flashcards in stored order with pages and the job's language", async () => {
+    const concepts = await listKeyConcepts(userA.client, otherDocumentA);
+    expect(concepts.map((c) => [c.term, c.sourcePages, c.lang])).toEqual([
+      ["Normalisering", [1, 2], "nb"],
+      ["Primærnøkkel", [2], "nb"],
+      ["Funksjonell avhengighet", [3], "nb"],
+    ]);
+    const cards = await listFlashcards(userA.client, otherDocumentA);
+    expect(cards.map((c) => c.front)).toEqual(
+      Array.from({ length: 6 }, (_, i) => `Spørsmål ${i + 1}?`),
+    );
+    expect(cards[0]).toMatchObject({ back: "Svar 1.", sourcePages: [1], lang: "nb" });
+    // B sees nothing of A's.
+    expect(await listKeyConcepts(userB.client, otherDocumentA)).toEqual([]);
+    expect(await listFlashcards(userB.client, otherDocumentA)).toEqual([]);
+  });
+
+  it("Story 2.3: an old-style job (no planned_steps sent) gets {summaries} and shows only Sammendrag", async () => {
+    const admin = testAdminClient();
+    // As Story 2.1 code inserted it: no planned_steps column.
+    const { data, error } = await admin
+      .from("generation_jobs")
+      .insert({
+        user_id: userA.id,
+        document_id: otherDocumentA,
+        status: "completed",
+        detail_level: "standard",
+        output_language: "nb",
+        steps_done: ["summaries"],
+        finished_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    const latest = await getLatestJob(userA.client, otherDocumentA);
+    expect(latest?.id).toBe(data?.id);
+    expect(latest?.planned_steps).toEqual(["summaries"]);
+    const view = stepStates(latest!, new Date());
+    expect(view.steps).toEqual([{ step: "summaries", label: "Sammendrag", state: "done" }]);
+    // The migration's backfill: every job created before Story 2.3 is {summaries}.
+    const old = await admin
+      .from("generation_jobs")
+      .select("id, planned_steps")
+      .lt("created_at", "2026-11-14T00:00:00Z");
+    expect(old.error).toBeNull();
+    expect(
+      (old.data ?? []).filter(
+        (job) => job.planned_steps.length !== 1 || job.planned_steps[0] !== "summaries",
+      ),
+    ).toEqual([]);
+  });
+
+  it("Story 2.3 review: listMaterialKinds finds every kind with rows, whatever the newest job; B gets none", async () => {
+    // The newest job of otherDocumentA (inserted above) wrote nothing; the
+    // material of the earlier job stays reachable.
+    expect(await listMaterialKinds(userA.client, otherDocumentA)).toEqual([
+      "summaries",
+      "key_concepts",
+      "flashcards",
+    ]);
+    expect(await listMaterialKinds(userB.client, otherDocumentA)).toEqual([]);
   });
 
   it("getLatestJob returns the Document's newest job", async () => {
@@ -472,7 +643,7 @@ describe("generation: replace_material", () => {
     expect(points).toEqual([{ text: "Nytt punkt" }]);
   });
 
-  it("an unknown kind is refused", async () => {
+  it("an unknown or unplanned kind with no rows is refused", async () => {
     const { error } = await testAdminClient().rpc("replace_material", {
       job_id: runningJob,
       kind: "flashcards",
@@ -515,6 +686,135 @@ describe("generation: replace_material", () => {
     expect(points).toEqual([{ text: "Nytt punkt" }]);
   });
 
+  it("Story 2.3: a kind not in the job's planned_steps is refused; nothing is written", async () => {
+    const admin = testAdminClient();
+    // runningJob was inserted without planned_steps: the default {summaries}.
+    const planned = await admin
+      .from("generation_jobs")
+      .select("planned_steps")
+      .eq("id", runningJob)
+      .single();
+    expect(planned.data?.planned_steps).toEqual(["summaries"]);
+    const before = await admin.from("key_concepts").select("id").eq("document_id", documentA);
+    const { error } = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "key_concepts",
+      rows: [{ position: 0, term: "Ikke planlagt", definition: "x", source_pages: [1] }],
+    });
+    expect(error).not.toBeNull();
+    const after = await admin.from("key_concepts").select("id").eq("document_id", documentA);
+    expect(after.data).toEqual(before.data);
+    expect((await jobRow(runningJob))?.steps_done).toEqual(["summaries"]);
+  });
+
+  it("Story 2.3: a planned key_concepts / flashcards step replaces only its kind, stamped from the job", async () => {
+    const admin = testAdminClient();
+    const planned = await admin
+      .from("generation_jobs")
+      .update({ planned_steps: ["summaries", "key_concepts", "flashcards"] })
+      .eq("id", runningJob);
+    expect(planned.error).toBeNull();
+
+    const concepts = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "key_concepts",
+      rows: [{ position: 0, term: "Nytt begrep", definition: "Ny definisjon.", source_pages: [2] }],
+    });
+    expect(concepts.error).toBeNull();
+    const cards = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "flashcards",
+      rows: [{ position: 0, front: "Nytt kort?", back: "Ja.", source_pages: [3] }],
+    });
+    expect(cards.error).toBeNull();
+
+    expect(
+      (await admin
+        .from("key_concepts")
+        .select("term, user_id, generation_job_id")
+        .eq("document_id", documentA)).data,
+    ).toEqual([{ term: "Nytt begrep", user_id: userA.id, generation_job_id: runningJob }]);
+    expect(
+      (await admin
+        .from("flashcards")
+        .select("front, user_id, generation_job_id")
+        .eq("document_id", documentA)).data,
+    ).toEqual([{ front: "Nytt kort?", user_id: userA.id, generation_job_id: runningJob }]);
+    // Summaries untouched; each step appended once.
+    expect(
+      (await admin.from("summary_points").select("text").eq("document_id", documentA)).data,
+    ).toEqual([{ text: "Nytt punkt" }]);
+    expect((await jobRow(runningJob))?.steps_done).toEqual([
+      "summaries",
+      "key_concepts",
+      "flashcards",
+    ]);
+    // Other Documents keep theirs.
+    expect(
+      ((await admin.from("flashcards").select("id").eq("document_id", otherDocumentA)).data ?? [])
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("Story 2.3: a page outside the Document fails a key_concepts / flashcards write; old rows stay", async () => {
+    const admin = testAdminClient();
+    const concept = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "key_concepts",
+      rows: [{ position: 0, term: "Feil", definition: "x", source_pages: [PAGES + 1] }],
+    });
+    expect(concept.error).not.toBeNull();
+    const card = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "flashcards",
+      rows: [{ position: 0, front: "Feil", back: "x", source_pages: [PAGES + 1] }],
+    });
+    expect(card.error).not.toBeNull();
+    expect(
+      (await admin.from("key_concepts").select("term").eq("document_id", documentA)).data,
+    ).toEqual([{ term: "Nytt begrep" }]);
+    expect(
+      (await admin.from("flashcards").select("front").eq("document_id", documentA)).data,
+    ).toEqual([{ front: "Nytt kort?" }]);
+  });
+
+  it("Story 2.3 review: material written by an English job is listed with lang en", async () => {
+    const admin = testAdminClient();
+    // runningJob now plans all three kinds (test above); make it English.
+    const english = await admin
+      .from("generation_jobs")
+      .update({ output_language: "en" })
+      .eq("id", runningJob);
+    expect(english.error).toBeNull();
+    for (const [kind, rows] of [
+      [
+        "summaries",
+        [
+          {
+            section_index: 0,
+            section_title: "Intro",
+            section_first_page: 1,
+            section_last_page: 1,
+            point_index: 0,
+            text: "An English point.",
+            source_pages: [1],
+          },
+        ],
+      ],
+      ["key_concepts", [{ position: 0, term: "Key", definition: "A term.", source_pages: [1] }]],
+      ["flashcards", [{ position: 0, front: "What?", back: "This.", source_pages: [2] }]],
+    ] as [string, Json][]) {
+      const { error } = await admin.rpc("replace_material", { job_id: runningJob, kind, rows });
+      expect(error).toBeNull();
+    }
+    const sections = await listSummarySections(userA.client, documentA);
+    expect(sections.map((s) => [s.title, s.lang])).toEqual([["Intro", "en"]]);
+    const concepts = await listKeyConcepts(userA.client, documentA);
+    expect(concepts.map((c) => [c.term, c.lang])).toEqual([["Key", "en"]]);
+    const cards = await listFlashcards(userA.client, documentA);
+    expect(cards.map((c) => [c.front, c.lang])).toEqual([["What?", "en"]]);
+  });
+
   it("students cannot call it", async () => {
     for (const client of [userA.client, userB.client, userClient()]) {
       const { error } = await client.rpc("replace_material", {
@@ -528,6 +828,111 @@ describe("generation: replace_material", () => {
   });
 });
 
+describe("generation: time budget mid-job, then retry (Story 2.3)", () => {
+  it("stops before key_concepts with time_budget; Prøv igjen resumes there without using a retry", async () => {
+    const { result } = await start(userA, otherDocumentA);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const jobId = result.data.jobId;
+
+    // Summaries runs; then the clock jumps so < 90 s remain before key_concepts.
+    const startedAt = Date.now();
+    let summariesDone = false;
+    const summaries = vi.fn<typeof generateSummaries>(async (input, ctx) => {
+      const out = await mockedGenerate(input, ctx);
+      summariesDone = true;
+      return out;
+    });
+    const keyConcepts = vi.fn(mockedKeyConcepts);
+    await runMocked(jobId, {
+      startedAt,
+      generate: summaries,
+      generateKeyConcepts: keyConcepts,
+      now: () => (summariesDone ? startedAt + 250_000 : Date.now()),
+    });
+    expect(keyConcepts).not.toHaveBeenCalled();
+    const stopped = await testAdminClient()
+      .from("generation_jobs")
+      .select("status, steps_done, failure_reason, failure_code, retry_count")
+      .eq("id", jobId)
+      .single();
+    expect(stopped.data).toEqual({
+      status: "failed",
+      steps_done: ["summaries"],
+      failure_reason: REASON_TIME_BUDGET,
+      failure_code: "time_budget",
+      retry_count: 0,
+    });
+
+    const retried = await retryGenerationWith(
+      userA.client,
+      { jobId },
+      { schedule: () => {} },
+    );
+    expect(retried.ok).toBe(true);
+    const generate = vi.fn(mockedGenerate);
+    const keyConceptsAgain = vi.fn(mockedKeyConcepts);
+    await runMocked(jobId, { generate, generateKeyConcepts: keyConceptsAgain });
+    expect(generate).not.toHaveBeenCalled();
+    expect(keyConceptsAgain).toHaveBeenCalledTimes(1);
+    const done = await testAdminClient()
+      .from("generation_jobs")
+      .select("status, steps_done, failure_code, retry_count")
+      .eq("id", jobId)
+      .single();
+    expect(done.data).toEqual({
+      status: "completed",
+      steps_done: ["summaries", "key_concepts", "flashcards"],
+      failure_code: null,
+      retry_count: 0,
+    });
+  });
+
+  it("a real failure in key_concepts: failed (error), summaries kept, the retry counts", async () => {
+    const { result } = await start(userA, otherDocumentA);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const jobId = result.data.jobId;
+    const bad: typeof generateKeyConcepts = (input, ctx) =>
+      generateKeyConcepts(input, {
+        ...ctx,
+        client: fakeAiWith({
+          concepts: [{ term: "A", definition: "En. To. Tre.", source_pages: [1] }],
+        }),
+      });
+    await runMocked(jobId, { generateKeyConcepts: bad });
+    const failed = await testAdminClient()
+      .from("generation_jobs")
+      .select("status, steps_done, failure_reason, failure_code")
+      .eq("id", jobId)
+      .single();
+    expect(failed.data).toEqual({
+      status: "failed",
+      steps_done: ["summaries"],
+      failure_reason: "Vi fikk et ugyldig svar fra KI-tjenesten. Prøv igjen.",
+      failure_code: "error",
+    });
+    // The summaries this job wrote are kept.
+    const { data: points } = await testAdminClient()
+      .from("summary_points")
+      .select("generation_job_id")
+      .eq("document_id", otherDocumentA);
+    expect(points?.every((p) => p.generation_job_id === jobId)).toBe(true);
+    expect((points ?? []).length).toBe(12);
+
+    const retried = await retryGenerationWith(userA.client, { jobId }, { schedule: () => {} });
+    expect(retried.ok).toBe(true);
+    const count = await testAdminClient()
+      .from("generation_jobs")
+      .select("retry_count")
+      .eq("id", jobId)
+      .single();
+    expect(count.data?.retry_count).toBe(1);
+    await runMocked(jobId);
+    expect((await jobRow(jobId))?.status).toBe("completed");
+  });
+});
+
 describe("generation: retry (Story 2.2)", () => {
   // Each test sets up its own job with the test admin client. A job inserted
   // now is the Document's newest; `created_at` is set only for the older-job
@@ -538,6 +943,7 @@ describe("generation: retry (Story 2.2)", () => {
     heartbeat_at?: string;
     created_at?: string;
     steps_done?: string[];
+    failure_code?: "time_budget" | "stale" | "error";
   };
 
   const minutesAgo = (min: number) => new Date(Date.now() - min * 60 * 1000).toISOString();
@@ -595,7 +1001,7 @@ describe("generation: retry (Story 2.2)", () => {
 
   async function runToEnd(jobId: string) {
     const generate = vi.fn(mockedGenerate);
-    await runJob(jobId, { startedAt: Date.now(), db: testAdminClient(), generate });
+    await runMocked(jobId, { generate });
     return generate;
   }
 
@@ -625,6 +1031,102 @@ describe("generation: retry (Story 2.2)", () => {
     expect(fourth.scheduled).toBeNull();
     expect((await fullRow(jobId)).status).toBe("failed");
     expect(await jobCount(userA.id)).toBe(countBefore);
+  });
+
+  async function retryCount(jobId: string) {
+    const { data } = await testAdminClient()
+      .from("generation_jobs")
+      .select("retry_count, failure_code")
+      .eq("id", jobId)
+      .single();
+    return data!;
+  }
+
+  async function failAgain(jobId: string, failure_code: "time_budget" | "error") {
+    const { error } = await testAdminClient()
+      .from("generation_jobs")
+      .update({
+        status: "failed",
+        failure_reason: failure_code === "time_budget" ? REASON_TIME_BUDGET : MESSAGE_GENERIC,
+        failure_code,
+        finished_at: new Date().toISOString(),
+      })
+      .eq("id", jobId);
+    expect(error).toBeNull();
+  }
+
+  it("Story 2.3: a time-budget stop does not use up a retry; a real failure does; the code is cleared", async () => {
+    const jobId = await makeJob({ status: "failed", failure_code: "time_budget" });
+    // Even past the limit's count, time-budget stops keep retrying.
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const { result } = await retry(userA, jobId);
+      expect(result.ok).toBe(true);
+      expect(await retryCount(jobId)).toEqual({ retry_count: 0, failure_code: null });
+      await failAgain(jobId, "time_budget");
+    }
+    await failAgain(jobId, "error");
+    expect((await retry(userA, jobId)).result.ok).toBe(true);
+    expect(await retryCount(jobId)).toEqual({ retry_count: 1, failure_code: null });
+    // Leave it failed, not queued.
+    await failAgain(jobId, "error");
+  });
+
+  it("Story 2.3: a failed job without a code (older rows) still counts", async () => {
+    const jobId = await makeJob({ status: "failed" });
+    expect((await retry(userA, jobId)).result.ok).toBe(true);
+    expect((await retryCount(jobId)).retry_count).toBe(1);
+    await failAgain(jobId, "error");
+  });
+
+  it("Story 2.3: a stale queued/running job counts, whatever its code", async () => {
+    const jobId = await makeJob({ status: "running", heartbeat_at: minutesAgo(7) });
+    expect((await retry(userA, jobId)).result.ok).toBe(true);
+    expect((await retryCount(jobId)).retry_count).toBe(1);
+    await failAgain(jobId, "error");
+    // A stale-marked job (failure_code stale) counts too.
+    const { error } = await testAdminClient()
+      .from("generation_jobs")
+      .update({ failure_code: "stale", failure_reason: REASON_STALE })
+      .eq("id", jobId);
+    expect(error).toBeNull();
+    expect((await retry(userA, jobId)).result.ok).toBe(true);
+    expect((await retryCount(jobId)).retry_count).toBe(2);
+    await failAgain(jobId, "error");
+  });
+
+  it("Story 2.3: students may set failure_code only to stale (not time_budget, not cleared)", async () => {
+    const jobId = await makeJob({ status: "failed", failure_code: "error" });
+    for (const failure_code of ["time_budget", null] as const) {
+      const { error } = await userA.client
+        .from("generation_jobs")
+        .update({ failure_code })
+        .eq("id", jobId);
+      expect(error?.code).toBe("42501");
+    }
+    const noCode = await makeJob({ status: "failed" });
+    const asError = await userA.client
+      .from("generation_jobs")
+      .update({ failure_code: "error" })
+      .eq("id", noCode);
+    expect(asError.error?.code).toBe("42501");
+    const stale = await userA.client
+      .from("generation_jobs")
+      .update({ failure_code: "stale" })
+      .eq("id", jobId);
+    expect(stale.error).toBeNull();
+    expect((await retryCount(jobId)).failure_code).toBe("stale");
+    // Nor write planned_steps after insert.
+    const planned = await userA.client
+      .from("generation_jobs")
+      .update({ planned_steps: ["summaries"] })
+      .eq("id", jobId);
+    expect(planned.error?.code).toBe("42501");
+  });
+
+  it("Story 2.3: a completed job stays refused (no 'continue a completed job')", async () => {
+    const jobId = await makeJob({ status: "completed" });
+    const { result } = await retry(userA, jobId);
+    expect(result).toEqual({ ok: false, error: MESSAGE_NOT_RETRYABLE });
   });
 
   it("students cannot write retry_count themselves", async () => {
@@ -771,6 +1273,7 @@ describe("generation: Realtime (Story 2.2)", () => {
     id?: string;
     status?: string;
     steps_done?: string[];
+    planned_steps?: string[];
     failure_reason?: string | null;
     heartbeat_at?: unknown;
   };
@@ -821,6 +1324,7 @@ describe("generation: Realtime (Story 2.2)", () => {
         status: "completed",
         detail_level: "standard",
         output_language: "nb",
+        planned_steps: ["summaries", "key_concepts", "flashcards"],
       })
       .select("id")
       .single();
@@ -854,9 +1358,17 @@ describe("generation: Realtime (Story 2.2)", () => {
         id: jobId,
         status: "failed",
         steps_done: ["summaries"],
+        planned_steps: ["summaries", "key_concepts", "flashcards"],
         failure_reason: reason,
       });
       expect(typeof event?.heartbeat_at).toBe("string");
+      // The client component's parser accepts the real payload (Story 2.3).
+      expect(parseJobPayload(event)).not.toBeNull();
+      expect(parseJobPayload(event)?.planned_steps).toEqual([
+        "summaries",
+        "key_concepts",
+        "flashcards",
+      ]);
       // A has received this update, so B would have by now too.
       expect(b.events).toEqual([]);
     } finally {
@@ -878,8 +1390,14 @@ describe("generation: user B against user A's data", () => {
     expect(data).toEqual([]);
   });
 
-  it("B cannot read A's jobs, summary points or ai_calls", async () => {
-    for (const table of ["generation_jobs", "summary_points", "ai_calls"] as const) {
+  it("B cannot read A's jobs, summary points, key concepts, flashcards or ai_calls", async () => {
+    for (const table of [
+      "generation_jobs",
+      "summary_points",
+      "key_concepts",
+      "flashcards",
+      "ai_calls",
+    ] as const) {
       const { data, error } = await userB.client.from(table).select("id");
       expect(error).toBeNull();
       expect(data).toEqual([]);
@@ -931,9 +1449,53 @@ describe("generation: user B against user A's data", () => {
     }
   });
 
+  it("students cannot write, change or delete key concepts or flashcards directly", async () => {
+    for (const user of [userA, userB]) {
+      const concept = await user.client.from("key_concepts").insert({
+        user_id: user.id,
+        document_id: documentA,
+        generation_job_id: jobA,
+        position: 99,
+        term: "x",
+        definition: "x",
+        source_pages: [1],
+      });
+      expect(concept.error?.code).toBe("42501");
+      const card = await user.client.from("flashcards").insert({
+        user_id: user.id,
+        document_id: documentA,
+        generation_job_id: jobA,
+        position: 99,
+        front: "x",
+        back: "x",
+        source_pages: [1],
+      });
+      expect(card.error?.code).toBe("42501");
+    }
+    // Select-only for authenticated: no update or delete grant either.
+    const update = await userB.client
+      .from("flashcards")
+      .update({ front: "hacked" })
+      .eq("document_id", otherDocumentA);
+    expect(update.error?.code).toBe("42501");
+    const remove = await userB.client
+      .from("key_concepts")
+      .delete()
+      .eq("document_id", otherDocumentA);
+    expect(remove.error?.code).toBe("42501");
+    expect((await listFlashcards(userA.client, otherDocumentA)).length).toBeGreaterThan(0);
+    expect((await listKeyConcepts(userA.client, otherDocumentA)).length).toBeGreaterThan(0);
+  });
+
   it("anon cannot read any of the tables", async () => {
     const anon = userClient();
-    for (const table of ["generation_jobs", "summary_points", "ai_calls"] as const) {
+    for (const table of [
+      "generation_jobs",
+      "summary_points",
+      "key_concepts",
+      "flashcards",
+      "ai_calls",
+    ] as const) {
       const { data, error } = await anon.from(table).select("id");
       expect(error?.code).toBe("42501");
       expect(data).toBeNull();
@@ -942,14 +1504,16 @@ describe("generation: user B against user A's data", () => {
 });
 
 describe("generation cascade", () => {
-  it("deleting the Document removes its jobs and summary points; ai_calls stay without job_id", async () => {
+  it("deleting the Document removes its jobs, summary points, key concepts and flashcards; ai_calls stay without job_id", async () => {
     const admin = testAdminClient();
     const { error } = await userA.client.from("documents").delete().eq("id", documentA);
     expect(error).toBeNull();
     const jobs = await admin.from("generation_jobs").select("id").eq("document_id", documentA);
     expect(jobs.data).toEqual([]);
-    const points = await admin.from("summary_points").select("id").eq("document_id", documentA);
-    expect(points.data).toEqual([]);
+    for (const table of ["summary_points", "key_concepts", "flashcards"] as const) {
+      const rows = await admin.from(table).select("id").eq("document_id", documentA);
+      expect(rows.data).toEqual([]);
+    }
     const calls = await admin
       .from("ai_calls")
       .select("job_id")

@@ -170,16 +170,78 @@ export type Database = {
           },
         ]
       }
+      flashcards: {
+        Row: {
+          back: string
+          created_at: string
+          document_id: string
+          edited_by_user: boolean
+          front: string
+          generation_job_id: string
+          id: string
+          position: number
+          source_pages: number[]
+          unverified_reason: string | null
+          user_id: string
+          verification_status: string
+        }
+        Insert: {
+          back: string
+          created_at?: string
+          document_id: string
+          edited_by_user?: boolean
+          front: string
+          generation_job_id: string
+          id?: string
+          position: number
+          source_pages: number[]
+          unverified_reason?: string | null
+          user_id: string
+          verification_status?: string
+        }
+        Update: {
+          back?: string
+          created_at?: string
+          document_id?: string
+          edited_by_user?: boolean
+          front?: string
+          generation_job_id?: string
+          id?: string
+          position?: number
+          source_pages?: number[]
+          unverified_reason?: string | null
+          user_id?: string
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "flashcards_document_owner_fkey"
+            columns: ["document_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "flashcards_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "generation_jobs"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       generation_jobs: {
         Row: {
           created_at: string
           detail_level: string
           document_id: string
+          failure_code: string | null
           failure_reason: string | null
           finished_at: string | null
           heartbeat_at: string
           id: string
           output_language: string
+          planned_steps: string[]
           retry_count: number
           status: string
           steps_done: string[]
@@ -189,11 +251,13 @@ export type Database = {
           created_at?: string
           detail_level: string
           document_id: string
+          failure_code?: string | null
           failure_reason?: string | null
           finished_at?: string | null
           heartbeat_at?: string
           id?: string
           output_language: string
+          planned_steps?: string[]
           retry_count?: number
           status?: string
           steps_done?: string[]
@@ -203,11 +267,13 @@ export type Database = {
           created_at?: string
           detail_level?: string
           document_id?: string
+          failure_code?: string | null
           failure_reason?: string | null
           finished_at?: string | null
           heartbeat_at?: string
           id?: string
           output_language?: string
+          planned_steps?: string[]
           retry_count?: number
           status?: string
           steps_done?: string[]
@@ -219,6 +285,66 @@ export type Database = {
             columns: ["document_id", "user_id"]
             isOneToOne: false
             referencedRelation: "documents"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      key_concepts: {
+        Row: {
+          created_at: string
+          definition: string
+          document_id: string
+          edited_by_user: boolean
+          generation_job_id: string
+          id: string
+          position: number
+          source_pages: number[]
+          term: string
+          unverified_reason: string | null
+          user_id: string
+          verification_status: string
+        }
+        Insert: {
+          created_at?: string
+          definition: string
+          document_id: string
+          edited_by_user?: boolean
+          generation_job_id: string
+          id?: string
+          position: number
+          source_pages: number[]
+          term: string
+          unverified_reason?: string | null
+          user_id: string
+          verification_status?: string
+        }
+        Update: {
+          created_at?: string
+          definition?: string
+          document_id?: string
+          edited_by_user?: boolean
+          generation_job_id?: string
+          id?: string
+          position?: number
+          source_pages?: number[]
+          term?: string
+          unverified_reason?: string | null
+          user_id?: string
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "key_concepts_document_owner_fkey"
+            columns: ["document_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "key_concepts_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "generation_jobs"
             referencedColumns: ["id", "user_id"]
           },
         ]

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { generateSummaries } from "@/lib/ai";
+import type { generateFlashcards, generateKeyConcepts, generateSummaries } from "@/lib/ai";
 import {
   fakeGenerationClient,
   genSteps,
@@ -69,7 +69,9 @@ function respond(answers: Answers = {}) {
       status: "queued",
       detail_level: "standard",
       output_language: "en",
-    },
+      // A Story 2.1/2.2-style job; the three-step tests below plan more.
+      planned_steps: ["summaries"],
+    } as Record<string, unknown> | null,
     current: { status: "running", steps_done: [] } as
       | { status: string; steps_done: string[] }
       | null,
@@ -126,6 +128,62 @@ function setup(
   });
   return { promise, log: fake.log, gen };
 }
+
+const CONCEPT_ROWS = [{ position: 0, term: "Normalisering", definition: "Def.", source_pages: [1] }];
+const CARD_ROWS = [{ position: 0, front: "Hva?", back: "Svar.", source_pages: [2] }];
+
+type GenerateKeyConcepts = typeof generateKeyConcepts;
+type GenerateFlashcards = typeof generateFlashcards;
+
+/** A job that plans all three Story 2.3 steps, with all three calls mocked. */
+function setupThree(
+  answers: Answers = {},
+  calls: {
+    summaries?: Generate;
+    keyConcepts?: GenerateKeyConcepts;
+    flashcards?: GenerateFlashcards;
+  } = {},
+  elapsedMs: number | ((log: GenCall[]) => number) = 0,
+) {
+  const fake = fakeGenerationClient({
+    user: null,
+    respond: respond({
+      job: {
+        id: JOB,
+        user_id: USER,
+        document_id: DOCUMENT,
+        status: "queued",
+        detail_level: "kort",
+        output_language: "nb",
+        // Out of order on purpose: the runner uses the AD-6 order.
+        planned_steps: ["flashcards", "summaries", "key_concepts"],
+      },
+      ...answers,
+    }),
+  });
+  const gen = vi.fn<Generate>(
+    calls.summaries ?? (async () => ({ ok: true, rows: ROWS, usage: USAGE })),
+  );
+  const genConcepts = vi.fn<GenerateKeyConcepts>(
+    calls.keyConcepts ?? (async () => ({ ok: true, rows: CONCEPT_ROWS, usage: USAGE })),
+  );
+  const genCards = vi.fn<GenerateFlashcards>(
+    calls.flashcards ?? (async () => ({ ok: true, rows: CARD_ROWS, usage: USAGE })),
+  );
+  const elapsed = typeof elapsedMs === "number" ? () => elapsedMs : () => elapsedMs(fake.log);
+  const promise = runJob(JOB, {
+    startedAt: T0,
+    db: fake.client,
+    generate: gen,
+    generateKeyConcepts: genConcepts,
+    generateFlashcards: genCards,
+    now: () => T0 + elapsed(),
+  });
+  return { promise, log: fake.log, gen, genConcepts, genCards };
+}
+
+const rpcKinds = (log: GenCall[]) =>
+  log.filter((c) => c.op === "rpc").map((c) => (c.values as { kind: string }).kind);
 
 const isHeartbeat = (c: GenCall) =>
   c.table === "generation_jobs" &&
@@ -445,5 +503,255 @@ describe("runJob: early exits", () => {
     expect(gen).not.toHaveBeenCalled();
     // Only the queued → running update.
     expect(updates(log)).toEqual([expect.objectContaining({ status: "running" })]);
+  });
+});
+
+describe("runJob: planned steps (Story 2.3)", () => {
+  it("runs the three planned steps in AD-6 order, each through replace_material, then completes", async () => {
+    const { promise, log, gen, genConcepts, genCards } = setupThree();
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries", "key_concepts", "flashcards"]);
+    expect(gen).toHaveBeenCalledTimes(1);
+    expect(genConcepts).toHaveBeenCalledTimes(1);
+    expect(genCards).toHaveBeenCalledTimes(1);
+    // Every step reads the Document's page text (read once), not the summaries.
+    expect(genSteps(log).filter((s) => s === "select document_pages")).toHaveLength(1);
+    expect(genConcepts.mock.calls[0][0]).toEqual({
+      pages: [
+        { page_number: 1, text: "a" },
+        { page_number: 2, text: "b" },
+      ],
+      pageCount: 2,
+      outputLanguage: "nb",
+    });
+    expect(genCards.mock.calls[0][0]).toMatchObject({ pageCount: 2, outputLanguage: "nb" });
+    // Detail Level only for summaries.
+    expect(genConcepts.mock.calls[0][0]).not.toHaveProperty("detailLevel");
+    expect(genCards.mock.calls[0][0]).not.toHaveProperty("detailLevel");
+    expect(genConcepts.mock.calls[0][1]).toMatchObject({ userId: USER, jobId: JOB });
+    const rpcs = log.filter((c) => c.op === "rpc");
+    expect(rpcs[1].values).toEqual({ job_id: JOB, kind: "key_concepts", rows: CONCEPT_ROWS });
+    expect(rpcs[2].values).toEqual({ job_id: JOB, kind: "flashcards", rows: CARD_ROWS });
+    // A heartbeat before each of the three steps.
+    expect(heartbeats(log)).toHaveLength(3);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "completed",
+      failure_reason: null,
+      failure_code: null,
+    });
+  });
+
+  it("an old job (planned {summaries}) runs only summaries and completes", async () => {
+    const { promise, log } = setup();
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries"]);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("resume: skips steps in steps_done and continues at key_concepts", async () => {
+    const { promise, log, gen, genConcepts, genCards } = setupThree({
+      current: { status: "running", steps_done: ["summaries"] },
+    });
+    await promise;
+    expect(gen).not.toHaveBeenCalled();
+    expect(genConcepts).toHaveBeenCalledTimes(1);
+    expect(genCards).toHaveBeenCalledTimes(1);
+    expect(rpcKinds(log)).toEqual(["key_concepts", "flashcards"]);
+  });
+
+  it("a failing key_concepts call → failed (error); summaries already saved, no flashcards", async () => {
+    const { promise, log, genCards } = setupThree(
+      {},
+      {
+        keyConcepts: async () => ({
+          ok: false,
+          reason: "invalid_output",
+          outcome: "invalid_output",
+          usage: USAGE,
+        }),
+      },
+    );
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries"]);
+    expect(genCards).not.toHaveBeenCalled();
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_INVALID_OUTPUT,
+      failure_code: "error",
+    });
+  });
+
+  it("a replace_material error (e.g. kind not planned) → failed (error)", async () => {
+    const { promise, log } = setupThree({ rpcError: { code: "22023" } });
+    await promise;
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_SAVE_FAILED,
+      failure_code: "error",
+    });
+  });
+
+  it("time budget before key_concepts → failed with failure_code time_budget", async () => {
+    // Plenty of time until summaries is saved, then < 90 s.
+    const { promise, log, genConcepts } = setupThree({}, {}, (l) =>
+      l.some((c) => c.op === "rpc") ? FUNCTION_BUDGET_MS - 60_000 : 0,
+    );
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries"]);
+    expect(genConcepts).not.toHaveBeenCalled();
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: "tidsgrense – prøv igjen",
+      failure_code: "time_budget",
+    });
+  });
+
+  it("a planned step this code cannot run (quiz) → failed (error), nothing written for it", async () => {
+    const { promise, log } = setup({
+      job: {
+        id: JOB,
+        user_id: USER,
+        document_id: DOCUMENT,
+        status: "queued",
+        detail_level: "standard",
+        output_language: "nb",
+        planned_steps: ["summaries", "quiz"],
+      },
+    });
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries"]);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_GENERIC,
+      failure_code: "error",
+    });
+  });
+
+  it("no known planned step → failed (error), never started", async () => {
+    const { promise, log, gen } = setup({
+      job: {
+        id: JOB,
+        user_id: USER,
+        document_id: DOCUMENT,
+        status: "queued",
+        detail_level: "standard",
+        output_language: "nb",
+        planned_steps: ["nonsense"],
+      },
+    });
+    await promise;
+    expect(gen).not.toHaveBeenCalled();
+    expect(updates(log)).toEqual([
+      expect.objectContaining({ status: "failed", failure_code: "error" }),
+    ]);
+  });
+});
+
+describe("runJob: failure_code (Story 2.3)", () => {
+  it("time budget before a step → time_budget", async () => {
+    const { promise, log } = setup({}, undefined, FUNCTION_BUDGET_MS - 89_000);
+    await promise;
+    expect(updates(log).at(-1)).toMatchObject({ failure_code: "time_budget" });
+  });
+
+  it("time budget before the call (per-call guard) → time_budget", async () => {
+    const { promise, log } = setup({}, undefined, (l) =>
+      l.some((c) => c.table === "documents")
+        ? FUNCTION_BUDGET_MS - 80_000
+        : FUNCTION_BUDGET_MS - 100_000,
+    );
+    await promise;
+    expect(updates(log).at(-1)).toMatchObject({
+      failure_reason: "tidsgrense – prøv igjen",
+      failure_code: "time_budget",
+    });
+  });
+
+  it("a Claude error, a save error and a crash → error", async () => {
+    const busy = setup({}, async () => ({
+      ok: false,
+      reason: "busy",
+      outcome: "error",
+      usage: USAGE,
+    }));
+    await busy.promise;
+    expect(updates(busy.log).at(-1)).toMatchObject({ failure_code: "error" });
+
+    const save = setup({ rpcError: { code: "XX000" } });
+    await save.promise;
+    expect(updates(save.log).at(-1)).toMatchObject({ failure_code: "error" });
+
+    const crash = setup({}, async () => {
+      throw new Error("boom");
+    });
+    await crash.promise;
+    expect(updates(crash.log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_code: "error",
+    });
+  });
+
+  it("completed carries no failure_code", async () => {
+    const { promise, log } = setup();
+    await promise;
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed", failure_code: null });
+  });
+});
+
+describe("runJob: budget-shortened timeout (Story 2.3 review)", () => {
+  it("a timeout whose limit the budget shortened → time_budget, timeout text kept", async () => {
+    const { promise, log } = setup({}, async () => ({
+      ok: false,
+      reason: "timeout",
+      outcome: "error",
+      usage: USAGE,
+      timeoutShortened: true,
+    }));
+    await promise;
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_TIMEOUT,
+      failure_code: "time_budget",
+    });
+  });
+
+  it("a timeout at the full default limit → error", async () => {
+    const { promise, log } = setup({}, async () => ({
+      ok: false,
+      reason: "timeout",
+      outcome: "error",
+      usage: USAGE,
+      timeoutShortened: false,
+    }));
+    await promise;
+    expect(updates(log).at(-1)).toMatchObject({
+      failure_reason: messages.REASON_TIMEOUT,
+      failure_code: "error",
+    });
+  });
+
+  it("a planned step with no runner logs job_step_unsupported with ids and the step", async () => {
+    const { promise } = setup({
+      job: {
+        id: JOB,
+        user_id: USER,
+        document_id: DOCUMENT,
+        status: "queued",
+        detail_level: "standard",
+        output_language: "nb",
+        planned_steps: ["summaries", "quiz"],
+      },
+    });
+    await promise;
+    const entry = logged()
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .find((e) => e.event === "job_step_unsupported");
+    expect(entry).toEqual({
+      event: "job_step_unsupported",
+      userId: USER,
+      documentId: DOCUMENT,
+      jobId: JOB,
+      step: "quiz",
+    });
   });
 });

@@ -120,6 +120,7 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
     - `status` is `queued` | `running` | `completed` | `failed`, with `steps_done text[]`, `heartbeat_at` and `failure_reason` (Norwegian, human-readable).
     - A Document can have at most one job that is `queued` or `running`, enforced by a partial unique index.
   - **Step order.** Steps always run in this order: `summaries` → `key_concepts` → `flashcards` → `quiz` → `grounding`.
+  - **Planned steps (Story 2.3).** Each job stores the steps it was created to run in `generation_jobs.planned_steps`, copied from the step list in code when the job is created. The runner and the progress list read this column, never the code's list, so a job never shows steps it was not meant to run. Jobs created before Story 2.3 have `{summaries}`.
   - **Before each step, the runner:**
     - stops silently if the job row no longer exists, logging `job_cancelled`;
     - updates `heartbeat_at`;
@@ -128,9 +129,9 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
     - Each step writes its output through one Postgres function, `replace_material(job_id, kind, rows jsonb)`.
     - In one transaction, it deletes that kind's rows for the Document, inserts the new rows and appends the step to `steps_done`. Running a step again is therefore safe.
   - **Stale jobs.** A `queued` or `running` job whose `heartbeat_at` is more than 6 minutes old counts as `failed`. `startGeneration` and `retryGeneration` mark such a job as failed before they check the unique index.
-  - **Retry.** Retry reuses the same job row and resumes at the first step not in `steps_done`.
+  - **Retry.** Retry reuses the same job row and resumes at the first planned step not in `steps_done`. It goes through the `security definer` function `retry_generation_job`, only for the Document's newest job, at most 3 times per job (Story 2.2). A stop because the function's time budget ran out does not count against those 3; `generation_jobs.failure_code` (`time_budget` | `stale` | `error`) tells it apart, because the stale text and the time-budget text are the same (Story 2.3). A completed job cannot be retried; new material for it needs a new job.
   - **Regeneration (FR-16).** A regeneration job has the steps `[kind, grounding]`. It may change Detail Level. It may change Output Language only by regenerating all four kinds.
-  - **Showing progress.** The UI reads progress only from the job row.
+  - **Showing progress.** The UI reads progress only from the job row. Each finished step has an "Åpne" link to its own route under `/documents/[documentId]/` (`sammendrag`, `nokkelbegreper`, `flashcards`; Story 2.3).
 
 ### AD-7 — `lib/ai` is the only Claude gateway [ADOPTED]
 
@@ -354,7 +355,7 @@ erDiagram
 **Source tree**
 
 ```text
-app/                    # routes: auth, courses/[courseId], documents/[documentId]
+app/                    # routes: auth, courses/[courseId], documents/[documentId] (+ /sammendrag, /nokkelbegreper, /flashcards)
 features/
   account/              # notice acknowledgement, delete account (FR-1,2,4,8)
   courses/              # FR-5

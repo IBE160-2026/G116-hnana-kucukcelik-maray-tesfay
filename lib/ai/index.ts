@@ -3,12 +3,19 @@
 
 export { generateSummaries, pointsRange } from "./summaries";
 export type {
-  AiCallContext,
-  DocumentPageText,
   SummariesInput,
   SummariesResult,
   SummaryPointRow,
 } from "./summaries";
+export type { AiCallContext, AiUsage, DocumentPageText } from "./call";
+export {
+  countSentences,
+  generateKeyConcepts,
+  normaliseTerm,
+} from "./key-concepts";
+export type { KeyConceptRow, KeyConceptsInput, KeyConceptsResult } from "./key-concepts";
+export { flashcardRange, generateFlashcards } from "./flashcards";
+export type { FlashcardRow, FlashcardsInput, FlashcardsResult } from "./flashcards";
 export type { AiFailureReason, AiOutcome } from "./errors";
 export {
   DETAIL_LEVELS,

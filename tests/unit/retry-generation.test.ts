@@ -121,6 +121,24 @@ describe("retryGenerationWith", () => {
     });
   });
 
+  it("Story 2.3: never writes retry_count, failure_code or planned_steps itself; the RPC decides", async () => {
+    // Whether a retry counts (not for failure_code = time_budget) is decided
+    // in retry_generation_job; the isolation tests cover it on dev.
+    const { result, log } = run();
+    expect((await result).ok).toBe(true);
+    expect(log.filter((c) => c.op === "update" || c.op === "insert")).toEqual([]);
+    expect(log.filter((c) => c.op === "rpc").map((c) => c.values)).toEqual([{ job_id: JOB }]);
+  });
+
+  it("Story 2.3: a completed job (no 'continue') is refused with AS102's text", async () => {
+    const { result, schedule } = run({ rpcError: { code: "AS102" } });
+    expect(await result).toEqual({
+      ok: false,
+      error: "Denne genereringen kan ikke prøves på nytt.",
+    });
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
   const refusals: [string, string][] = [
     ["P0002", "Fant ikke genereringen."],
     ["AS101", "Dokumentet er ikke klart ennå."],
