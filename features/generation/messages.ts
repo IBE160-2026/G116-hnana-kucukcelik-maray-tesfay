@@ -1,6 +1,6 @@
 import type { AiFailureReason } from "@/lib/ai";
 
-// Safe Norwegian messages for generation (Story 2.1). Pure: no Supabase or
+// Safe Norwegian messages for generation (Stories 2.1, 2.2). Pure: no Supabase or
 // Next.js imports, so components and tests can use it too.
 
 export const MESSAGE_DOCUMENT_NOT_FOUND = "Fant ikke dokumentet.";
@@ -11,6 +11,16 @@ export const MESSAGE_DAILY_CAP =
   "Du har nådd grensen på 20 genereringer i dag. Prøv igjen i morgen.";
 export const MESSAGE_SESSION_GONE = "Du må logge inn på nytt.";
 export const MESSAGE_GENERIC = "Noe gikk galt. Prøv igjen.";
+export const MESSAGE_JOB_NOT_FOUND = "Fant ikke genereringen.";
+export const MESSAGE_NOT_RETRYABLE = "Denne genereringen kan ikke prøves på nytt.";
+// At most RETRY_LIMIT retries per job (Story 2.2, decision 4); then a new
+// job via "Lag studiemateriell", which counts against the daily cap.
+export const RETRY_LIMIT = 3;
+export const MESSAGE_RETRY_LIMIT =
+  "Du har prøvd denne genereringen 3 ganger. Start en ny med «Lag studiemateriell».";
+export const MESSAGE_STARTED = "Du kan gå videre, vi jobber i bakgrunnen.";
+export const MESSAGE_REALTIME_DOWN =
+  "Vi får ikke oppdatert fremdriften automatisk. Last siden på nytt.";
 
 // Job failure reasons (generation_jobs.failure_reason).
 export const REASON_BUSY = "KI-tjenesten er opptatt akkurat nå. Prøv igjen om litt.";
@@ -24,7 +34,9 @@ export const REASON_INVALID_OUTPUT =
   "Vi fikk et ugyldig svar fra KI-tjenesten. Prøv igjen.";
 export const REASON_SAVE_FAILED =
   "Noe gikk galt da vi lagret studiemateriellet. Prøv igjen.";
-export const REASON_STALE = "Genereringen ble avbrutt. Prøv igjen.";
+// A stale job ran out of time like a job stopped by the runner's guard, so
+// the student sees the same words for both (Story 2.2).
+export const REASON_STALE = REASON_TIME_BUDGET;
 export const REASON_GENERIC = MESSAGE_GENERIC;
 
 const REASONS: Record<AiFailureReason, string> = {

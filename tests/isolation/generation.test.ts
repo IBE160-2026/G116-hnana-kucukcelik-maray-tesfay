@@ -7,11 +7,18 @@ import {
   buildStoragePath,
 } from "@/features/documents/document-input";
 import { registerDocumentWith } from "@/features/documents/register";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   MESSAGE_ALREADY_RUNNING,
   MESSAGE_DOCUMENT_NOT_FOUND,
+  MESSAGE_GENERIC,
+  MESSAGE_JOB_NOT_FOUND,
+  MESSAGE_NOT_READY,
+  MESSAGE_NOT_RETRYABLE,
+  MESSAGE_RETRY_LIMIT,
   REASON_STALE,
 } from "@/features/generation/messages";
+import { retryGenerationWith } from "@/features/generation/retry";
 import { getDocument } from "@/features/documents/queries";
 import { getLatestJob, listSummarySections } from "@/features/generation/queries";
 import { runJob } from "@/features/generation/runner";
@@ -35,7 +42,10 @@ import {
 // ai_calls row; B cannot read or write A's jobs, points or calls; a second
 // active job is refused by the unique index; a stale job is marked failed;
 // replace_material replaces the Document's summaries in one transaction and
-// appends steps_done once.
+// appends steps_done once. Story 2.2: retry_generation_job resets a failed
+// or stale job on the same row (no new row, cap unchanged) and refuses
+// completed / fresh / older jobs, not-ready Documents and other users;
+// Realtime delivers a job's UPDATE to its owner only.
 
 const PAGES = 3;
 const created: string[] = [];
@@ -514,6 +524,344 @@ describe("generation: replace_material", () => {
       });
       // 42501 (no execute grant); never a successful call.
       expect(error).not.toBeNull();
+    }
+  });
+});
+
+describe("generation: retry (Story 2.2)", () => {
+  // Each test sets up its own job with the test admin client. A job inserted
+  // now is the Document's newest; `created_at` is set only for the older-job
+  // case. Every test leaves no queued/running job behind.
+
+  type JobSetup = {
+    status: "queued" | "running" | "completed" | "failed";
+    heartbeat_at?: string;
+    created_at?: string;
+    steps_done?: string[];
+  };
+
+  const minutesAgo = (min: number) => new Date(Date.now() - min * 60 * 1000).toISOString();
+
+  async function makeJob(setup: JobSetup): Promise<string> {
+    const { data, error } = await testAdminClient()
+      .from("generation_jobs")
+      .insert({
+        user_id: userA.id,
+        document_id: otherDocumentA,
+        detail_level: "standard",
+        output_language: "nb",
+        steps_done: ["summaries"],
+        ...setup,
+        ...(setup.status === "failed"
+          ? {
+              failure_reason: "KI-tjenesten er opptatt akkurat nå. Prøv igjen om litt.",
+              finished_at: new Date().toISOString(),
+            }
+          : {}),
+        ...(setup.status === "completed" ? { finished_at: new Date().toISOString() } : {}),
+      })
+      .select("id")
+      .single();
+    if (error || !data) throw new Error(`job insert failed: ${error?.code}`);
+    return data.id;
+  }
+
+  async function retry(user: TestUser, jobId: string) {
+    let scheduled: string | null = null;
+    const result = await retryGenerationWith(
+      user.client,
+      { jobId },
+      { schedule: (id) => (scheduled = id) },
+    );
+    return { result, scheduled: scheduled as string | null };
+  }
+
+  async function fullRow(id: string) {
+    const { data } = await testAdminClient()
+      .from("generation_jobs")
+      .select("id, status, steps_done, failure_reason, finished_at, heartbeat_at, created_at, detail_level, output_language")
+      .eq("id", id)
+      .single();
+    return data!;
+  }
+
+  async function jobCount(userId: string) {
+    const { count } = await testAdminClient()
+      .from("generation_jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId);
+    return count;
+  }
+
+  async function runToEnd(jobId: string) {
+    const generate = vi.fn(mockedGenerate);
+    await runJob(jobId, { startedAt: Date.now(), db: testAdminClient(), generate });
+    return generate;
+  }
+
+  it("allows 3 retries per job, then refuses the 4th with the limit message (AS103)", async () => {
+    const jobId = await makeJob({ status: "failed" });
+    const countBefore = await jobCount(userA.id);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { result, scheduled } = await retry(userA, jobId);
+      expect(result).toEqual({ ok: true, data: { jobId, documentId: otherDocumentA } });
+      expect(scheduled).toBe(jobId);
+      // Fail it again, as a failing step would, so the next retry is allowed.
+      const { error } = await testAdminClient()
+        .from("generation_jobs")
+        .update({ status: "failed", failure_reason: MESSAGE_GENERIC, finished_at: new Date().toISOString() })
+        .eq("id", jobId);
+      expect(error).toBeNull();
+    }
+    const counter = await testAdminClient()
+      .from("generation_jobs")
+      .select("retry_count")
+      .eq("id", jobId)
+      .single();
+    expect(counter.data?.retry_count).toBe(3);
+
+    const fourth = await retry(userA, jobId);
+    expect(fourth.result).toEqual({ ok: false, error: MESSAGE_RETRY_LIMIT });
+    expect(fourth.scheduled).toBeNull();
+    expect((await fullRow(jobId)).status).toBe("failed");
+    expect(await jobCount(userA.id)).toBe(countBefore);
+  });
+
+  it("students cannot write retry_count themselves", async () => {
+    const jobId = await makeJob({ status: "failed" });
+    const { error } = await userA.client
+      .from("generation_jobs")
+      .update({ retry_count: 0 })
+      .eq("id", jobId);
+    expect(error?.code).toBe("42501");
+  });
+
+  it("a completed job is refused; nothing changes", async () => {
+    const jobId = await makeJob({ status: "completed" });
+    const before = await fullRow(jobId);
+    const { result, scheduled } = await retry(userA, jobId);
+    expect(result).toEqual({ ok: false, error: MESSAGE_NOT_RETRYABLE });
+    expect(scheduled).toBeNull();
+    expect(await fullRow(jobId)).toEqual(before);
+  });
+
+  it("a running job with a fresh heartbeat is refused", async () => {
+    const jobId = await makeJob({ status: "running", heartbeat_at: new Date().toISOString() });
+    try {
+      const { result } = await retry(userA, jobId);
+      expect(result).toEqual({ ok: false, error: MESSAGE_NOT_RETRYABLE });
+      expect((await fullRow(jobId)).status).toBe("running");
+    } finally {
+      await testAdminClient()
+        .from("generation_jobs")
+        .update({ status: "completed" })
+        .eq("id", jobId);
+    }
+  });
+
+  it("B cannot retry A's failed job; nothing changes", async () => {
+    const jobId = await makeJob({ status: "failed" });
+    const before = await fullRow(jobId);
+    const { result, scheduled } = await retry(userB, jobId);
+    expect(result).toEqual({ ok: false, error: MESSAGE_JOB_NOT_FOUND });
+    expect(scheduled).toBeNull();
+    // Directly through the RPC too.
+    const direct = await userB.client.rpc("retry_generation_job", { job_id: jobId });
+    expect(direct.error?.code).toBe("P0002");
+    // anon has no execute grant.
+    const anon = await userClient().rpc("retry_generation_job", { job_id: jobId });
+    expect(anon.error).not.toBeNull();
+    expect(await fullRow(jobId)).toEqual(before);
+  });
+
+  it("a failed job on a Document that is not ready is refused", async () => {
+    const jobId = await makeJob({ status: "failed" });
+    const admin = testAdminClient();
+    const { data: doc } = await admin
+      .from("documents")
+      .select("detected_language")
+      .eq("id", otherDocumentA)
+      .single();
+    // detected_language is set only on ready Documents (check constraint).
+    const notReady = await admin
+      .from("documents")
+      .update({ status: "extracting", detected_language: null })
+      .eq("id", otherDocumentA);
+    expect(notReady.error).toBeNull();
+    try {
+      const { result } = await retry(userA, jobId);
+      expect(result).toEqual({ ok: false, error: MESSAGE_NOT_READY });
+      expect((await fullRow(jobId)).status).toBe("failed");
+    } finally {
+      const restored = await admin
+        .from("documents")
+        .update({ status: "ready", detected_language: doc!.detected_language })
+        .eq("id", otherDocumentA);
+      expect(restored.error).toBeNull();
+    }
+  });
+
+  it("A retries its failed job: same row → queued, no new row, then resumes after the done step", async () => {
+    const jobId = await makeJob({ status: "failed", heartbeat_at: minutesAgo(1) });
+    const before = await fullRow(jobId);
+    const countBefore = await jobCount(userA.id);
+    const { result, scheduled } = await retry(userA, jobId);
+    expect(result).toEqual({ ok: true, data: { jobId, documentId: otherDocumentA } });
+    expect(scheduled).toBe(jobId);
+
+    const after = await fullRow(jobId);
+    expect(after).toMatchObject({
+      id: jobId,
+      status: "queued",
+      failure_reason: null,
+      finished_at: null,
+      steps_done: ["summaries"],
+      created_at: before.created_at,
+      detail_level: before.detail_level,
+      output_language: before.output_language,
+    });
+    expect(Date.parse(after.heartbeat_at)).toBeGreaterThan(Date.parse(before.heartbeat_at));
+    expect(await jobCount(userA.id)).toBe(countBefore);
+
+    const generate = await runToEnd(jobId);
+    expect(generate).not.toHaveBeenCalled();
+    expect(await fullRow(jobId)).toMatchObject({
+      status: "completed",
+      steps_done: ["summaries"],
+    });
+    // The finished step's output is kept.
+    expect((await listSummarySections(userA.client, otherDocumentA)).length).toBe(2);
+  });
+
+  for (const status of ["running", "queued"] as const) {
+    it(`a stale ${status} job is treated as failed and retried on the same row`, async () => {
+      const jobId = await makeJob({ status, heartbeat_at: minutesAgo(7) });
+      const before = await fullRow(jobId);
+      const countBefore = await jobCount(userA.id);
+      const { result } = await retry(userA, jobId);
+      expect(result).toEqual({ ok: true, data: { jobId, documentId: otherDocumentA } });
+      const after = await fullRow(jobId);
+      expect(after.status).toBe("queued");
+      expect(Date.parse(after.heartbeat_at)).toBeGreaterThan(Date.parse(before.heartbeat_at));
+      expect(await jobCount(userA.id)).toBe(countBefore);
+      await runToEnd(jobId);
+      expect((await fullRow(jobId)).status).toBe("completed");
+    });
+  }
+
+  it("an older failed job of the Document is refused (only the newest job)", async () => {
+    const older = await makeJob({ status: "failed", created_at: minutesAgo(60) });
+    await makeJob({ status: "completed" });
+    const { data: newest } = await testAdminClient()
+      .from("generation_jobs")
+      .select("id")
+      .eq("document_id", otherDocumentA)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .single();
+    expect(newest!.id).not.toBe(older);
+    const { result } = await retry(userA, older);
+    expect(result).toEqual({ ok: false, error: MESSAGE_NOT_RETRYABLE });
+    expect((await fullRow(older)).status).toBe("failed");
+  });
+});
+
+describe("generation: Realtime (Story 2.2)", () => {
+  type JobEvent = {
+    id?: string;
+    status?: string;
+    steps_done?: string[];
+    failure_reason?: string | null;
+    heartbeat_at?: unknown;
+  };
+  type Subscription = { channel: RealtimeChannel; events: JobEvent[] };
+
+  function subscribe(user: TestUser, name: string, jobId: string): Promise<Subscription> {
+    const events: JobEvent[] = [];
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("subscribe timed out")), 15_000);
+      const channel = user.client
+        .channel(name)
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "generation_jobs",
+            filter: `id=eq.${jobId}`,
+          },
+          (payload) => events.push(payload.new as JobEvent),
+        );
+      channel.subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          clearTimeout(timer);
+          resolve({ channel, events });
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          clearTimeout(timer);
+          reject(new Error(`subscribe failed: ${status}`));
+        }
+      });
+    });
+  }
+
+  async function waitFor(check: () => boolean, ms: number): Promise<void> {
+    const end = Date.now() + ms;
+    while (!check() && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+
+  it("A receives its job's UPDATE with status and steps_done; B receives nothing", { timeout: 60_000 }, async () => {
+    const admin = testAdminClient();
+    const { data, error } = await admin
+      .from("generation_jobs")
+      .insert({
+        user_id: userA.id,
+        document_id: otherDocumentA,
+        status: "completed",
+        detail_level: "standard",
+        output_language: "nb",
+      })
+      .select("id")
+      .single();
+    if (error || !data) throw new Error("job insert failed");
+    const jobId = data.id;
+    const a = await subscribe(userA, `test-a-${jobId}`, jobId);
+    const b = await subscribe(userB, `test-b-${jobId}`, jobId);
+    try {
+      // The first change may race the subscription becoming active; warm up
+      // with heartbeat updates until A sees one.
+      for (let i = 0; i < 15 && a.events.length === 0; i++) {
+        await admin
+          .from("generation_jobs")
+          .update({ heartbeat_at: new Date().toISOString() })
+          .eq("id", jobId);
+        await waitFor(() => a.events.length > 0, 1_000);
+      }
+      expect(a.events.length).toBeGreaterThan(0);
+
+      const reason = "Noe gikk galt. Prøv igjen.";
+      const update = await admin
+        .from("generation_jobs")
+        .update({ status: "failed", failure_reason: reason, steps_done: ["summaries"] })
+        .eq("id", jobId);
+      expect(update.error).toBeNull();
+      const isTheUpdate = (e: JobEvent) => e.status === "failed";
+      await waitFor(() => a.events.some(isTheUpdate), 15_000);
+
+      const event = a.events.find(isTheUpdate);
+      expect(event).toMatchObject({
+        id: jobId,
+        status: "failed",
+        steps_done: ["summaries"],
+        failure_reason: reason,
+      });
+      expect(typeof event?.heartbeat_at).toBe("string");
+      // A has received this update, so B would have by now too.
+      expect(b.events).toEqual([]);
+    } finally {
+      await userA.client.removeChannel(a.channel);
+      await userB.client.removeChannel(b.channel);
     }
   });
 });

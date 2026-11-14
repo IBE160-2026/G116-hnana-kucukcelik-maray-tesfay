@@ -180,6 +180,7 @@ export type Database = {
           heartbeat_at: string
           id: string
           output_language: string
+          retry_count: number
           status: string
           steps_done: string[]
           user_id: string
@@ -193,6 +194,7 @@ export type Database = {
           heartbeat_at?: string
           id?: string
           output_language: string
+          retry_count?: number
           status?: string
           steps_done?: string[]
           user_id: string
@@ -206,6 +208,7 @@ export type Database = {
           heartbeat_at?: string
           id?: string
           output_language?: string
+          retry_count?: number
           status?: string
           steps_done?: string[]
           user_id?: string
@@ -316,6 +319,7 @@ export type Database = {
         Args: { job_id: string; kind: string; rows: Json }
         Returns: undefined
       }
+      retry_generation_job: { Args: { job_id: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never

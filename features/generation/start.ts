@@ -46,17 +46,17 @@ export type StartDeps = {
   schedule: (jobId: string) => void;
 };
 
-/** One JSON line per event; ids only. */
+/** One JSON line per event; ids only (plus the step name for runner steps). */
 export function logEvent(
   event: string,
-  ids: { userId: string; documentId?: string; jobId?: string },
+  ids: { userId: string; documentId?: string; jobId?: string; step?: string },
 ): void {
   console.info(JSON.stringify({ event, ...ids }));
 }
 
-type UserCheck = { ok: true; userId: string } | { ok: false; error: string };
+export type UserCheck = { ok: true; userId: string } | { ok: false; error: string };
 
-async function requireUser(client: GenerationClient): Promise<UserCheck> {
+export async function requireUser(client: GenerationClient): Promise<UserCheck> {
   const { data, error } = await client.auth.getUser();
   if (error && isAuthRetryableFetchError(error)) {
     return { ok: false, error: MESSAGE_GENERIC };

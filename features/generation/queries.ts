@@ -12,7 +12,9 @@ export type GenerationJob = {
   status: JobStatus;
   failure_reason: string | null;
   heartbeat_at: string;
+  steps_done: string[];
   created_at: string;
+  retry_count: number;
 };
 
 export type SummarySectionView = {
@@ -43,7 +45,7 @@ export async function getLatestJob(
 ): Promise<GenerationJob | null> {
   const { data, error } = await client
     .from("generation_jobs")
-    .select("id, status, failure_reason, heartbeat_at, created_at")
+    .select("id, status, failure_reason, heartbeat_at, created_at, steps_done, retry_count")
     .eq("document_id", documentId)
     .order("created_at", { ascending: false })
     .limit(1)
