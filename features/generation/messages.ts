@@ -1,6 +1,6 @@
 import type { AiFailureReason } from "@/lib/ai";
 
-// Safe Norwegian messages for generation (Stories 2.1, 2.2). Pure: no Supabase or
+// Safe Norwegian messages for generation (Stories 2.1–2.3). Pure: no Supabase or
 // Next.js imports, so components and tests can use it too.
 
 export const MESSAGE_DOCUMENT_NOT_FOUND = "Fant ikke dokumentet.";
@@ -38,6 +38,14 @@ export const REASON_SAVE_FAILED =
 // the student sees the same words for both (Story 2.2).
 export const REASON_STALE = REASON_TIME_BUDGET;
 export const REASON_GENERIC = MESSAGE_GENERIC;
+
+/**
+ * Why a job failed (generation_jobs.failure_code, Story 2.3 decision 3),
+ * written together with failure_reason. Needed because REASON_STALE and
+ * REASON_TIME_BUDGET are the same text: a `time_budget` stop does not count
+ * against the retry limit, a `stale` job and an `error` do.
+ */
+export type FailureCode = "time_budget" | "stale" | "error";
 
 const REASONS: Record<AiFailureReason, string> = {
   busy: REASON_BUSY,

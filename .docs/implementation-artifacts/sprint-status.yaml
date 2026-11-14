@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-27-2026 17:40
-last_updated: 11-13-2026 17:54
+last_updated: 11-14-2026 16:48
 project: AI Study Buddy
 project_key: NOKEY
 tracking_system: file-system
@@ -47,7 +47,7 @@ development_status:
   epic-2: in-progress
   2-1-velge-innstillinger-og-generere-sammendrag: review
   2-2-følge-fremdriften-og-prøve-igjen-når-noe-feiler: review
-  2-3-nøkkelbegreper-og-flashcards: backlog
+  2-3-nøkkelbegreper-og-flashcards: review
   2-4-generere-quiz: backlog
   2-5-kvalitetssjekk-og-verifiseringsmerker: backlog
   2-6-åpne-kildesiden: backlog

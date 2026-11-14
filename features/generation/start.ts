@@ -18,6 +18,7 @@ import {
   REASON_CONFIG,
   REASON_STALE,
 } from "./messages";
+import { GENERATION_STEPS } from "./steps";
 
 // The logic behind the startGeneration Server Action (FR-10, AD-6). It takes
 // the caller's user-session client (never the admin client), so RLS limits
@@ -112,6 +113,9 @@ export async function startGenerationWith(
       .update({
         status: "failed",
         failure_reason: REASON_STALE,
+        // A stale job counts against the retry limit (Story 2.3); students
+        // may set only this code (trigger in the migration).
+        failure_code: "stale",
         finished_at: deps.now.toISOString(),
       })
       .eq("user_id", user.userId)
@@ -158,6 +162,9 @@ export async function startGenerationWith(
         document_id: documentId.data,
         detail_level: settings.data.detailLevel,
         output_language: settings.data.outputLanguage,
+        // Frozen on the row: the runner and the step list follow what this
+        // job was created to do (Story 2.3, decision 2).
+        planned_steps: [...GENERATION_STEPS],
       })
       .select("id")
       .single();

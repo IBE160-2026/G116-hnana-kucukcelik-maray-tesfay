@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { CheckCircle2, Circle, Clock, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -21,6 +22,7 @@ import {
   parseJobPayload,
   pickNewerRow,
   shouldRefreshOnEnd,
+  stepHref,
   stepStates,
   type JobRowForSteps,
   type JobView,
@@ -32,7 +34,9 @@ import {
 // the row live through Supabase Realtime (AD-13: postgres_changes UPDATE on
 // generation_jobs, filtered by id; RLS limits the events to the caller's own
 // rows). No polling: if the subscription fails, a line asks for a reload.
-// On completed/failed it refreshes the page so the summaries re-render. One
+// It lists the job's planned_steps (Story 2.3); each finished step gets an
+// "Åpne" link to its material page. On completed/failed it refreshes the
+// page so the server-rendered state is current. One
 // polite live region, rendered while empty, announces finished steps and the
 // end of the job; there is no other live region for job state.
 
@@ -65,7 +69,15 @@ type JobRow = JobRowForSteps & { id: string };
 /** Clear the region, then set the text, so a repeated text is announced again. */
 const ANNOUNCE_DELAY_MS = 100;
 
-export function JobProgress({ job, serverNow }: { job: JobRow; serverNow: number }) {
+export function JobProgress({
+  job,
+  documentId,
+  serverNow,
+}: {
+  job: JobRow;
+  documentId: string;
+  serverNow: number;
+}) {
   const router = useRouter();
   const headingId = useId();
   const errorId = useId();
@@ -125,7 +137,9 @@ export function JobProgress({ job, serverNow }: { job: JobRow; serverNow: number
           // read the row once and keep it if it is newer.
           supabase
             .from("generation_jobs")
-            .select("status, steps_done, failure_reason, heartbeat_at, retry_count")
+            .select(
+              "status, steps_done, planned_steps, failure_reason, failure_code, heartbeat_at, retry_count",
+            )
             .eq("id", jobId)
             .maybeSingle()
             .then(
@@ -206,14 +220,22 @@ export function JobProgress({ job, serverNow }: { job: JobRow; serverNow: number
       </h2>
       <p className="font-medium">{STATUS_TEXT[view.status]}</p>
       <ul className="flex flex-col gap-1">
-        {view.steps.map((step) => (
-          <li key={step.step} className="flex items-center gap-2">
-            <StepIcon state={step.state} />
-            <span>
-              {step.label} — {STEP_STATE_TEXT[step.state]}
-            </span>
-          </li>
-        ))}
+        {view.steps.map((step) => {
+          const href = step.state === "done" ? stepHref(documentId, step.step) : null;
+          return (
+            <li key={step.step} className="flex items-center gap-2">
+              <StepIcon state={step.state} />
+              <span>
+                {step.label} — {STEP_STATE_TEXT[step.state]}
+              </span>
+              {href && (
+                <Link href={href} className="underline underline-offset-4">
+                  Åpne<span className="sr-only"> {step.label}</span>
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {view.status === "failed" && (
         <div className="flex flex-col items-start gap-2">

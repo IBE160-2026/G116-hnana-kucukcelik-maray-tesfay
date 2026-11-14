@@ -28,6 +28,7 @@ const { DAILY_JOB_CAP, osloDayStart, isStaleJob } = await import(
   "@/features/generation/cap"
 );
 const messages = await import("@/features/generation/messages");
+const { GENERATION_STEPS } = await import("@/features/generation/steps");
 const { MESSAGE_NOTICE_REQUIRED } = await import("@/features/account");
 
 const USER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -124,7 +125,17 @@ describe("startGenerationWith", () => {
       document_id: DOCUMENT,
       detail_level: "standard",
       output_language: "nb",
+      // Story 2.3: the planned steps frozen on the row.
+      planned_steps: ["summaries", "key_concepts", "flashcards"],
     });
+  });
+
+  it("sends GENERATION_STEPS as planned_steps (a copy, not the constant)", async () => {
+    const { result, log } = run();
+    await result;
+    const planned = (log[5].values as { planned_steps: string[] }).planned_steps;
+    expect(planned).toEqual([...GENERATION_STEPS]);
+    expect(planned).not.toBe(GENERATION_STEPS);
   });
 
   it("refuses without server config, before anything is written; no key values logged", async () => {
@@ -159,6 +170,8 @@ describe("startGenerationWith", () => {
     expect(stale.values).toMatchObject({
       status: "failed",
       failure_reason: messages.REASON_STALE,
+      // Story 2.3: a stale job counts against the retry limit.
+      failure_code: "stale",
     });
     expect(stale.filters).toEqual([
       ["eq", "user_id", USER],

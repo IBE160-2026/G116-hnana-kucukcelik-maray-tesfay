@@ -4,10 +4,11 @@ import { getDocument } from "@/features/documents";
 import {
   GenerationForm,
   JobProgress,
-  SummaryList,
+  STEP_LABELS,
   formState,
   getLatestJob,
-  listSummarySections,
+  listMaterialKinds,
+  stepHref,
 } from "@/features/generation";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
@@ -25,6 +26,8 @@ function formatPageCount(count: number): string {
 }
 
 // Unknown, foreign (RLS hides them) and malformed ids all end in notFound().
+// The material itself lives on its own routes (Story 2.3), opened from each
+// finished step's "Åpne" link.
 async function DocumentContent({ params }: { params: Params }) {
   const { documentId } = await params;
   const supabase = await createClient();
@@ -36,9 +39,9 @@ async function DocumentContent({ params }: { params: Params }) {
   const document = await getDocument(supabase, documentId);
   if (!document) notFound();
 
-  const [job, sections] = await Promise.all([
+  const [job, kinds] = await Promise.all([
     getLatestJob(supabase, document.id),
-    listSummarySections(supabase, document.id),
+    listMaterialKinds(supabase, document.id),
   ]);
   const now = new Date();
   const form = formState(document, job, now);
@@ -64,7 +67,14 @@ async function DocumentContent({ params }: { params: Params }) {
         <p>Dokumentet er ikke klart ennå.</p>
       ) : (
         <>
-          {job && <JobProgress key={job.id} job={job} serverNow={now.getTime()} />}
+          {job && (
+            <JobProgress
+              key={job.id}
+              job={job}
+              documentId={document.id}
+              serverNow={now.getTime()}
+            />
+          )}
           {form.showForm && (
             <GenerationForm
               documentId={document.id}
@@ -72,14 +82,34 @@ async function DocumentContent({ params }: { params: Params }) {
               defaultOutputLanguage={form.outputLanguage}
             />
           )}
+          {!job && kinds.length === 0 && (
+            <Badge variant="outline" className="self-start">
+              Ingen studiemateriell ennå
+            </Badge>
+          )}
         </>
       )}
 
-      {sections.length > 0 && <SummaryList sections={sections} />}
-      {document.status === "ready" && sections.length === 0 && !job && (
-        <Badge variant="outline" className="self-start">
-          Ingen studiemateriell ennå
-        </Badge>
+      {kinds.length > 0 && (
+        <nav aria-labelledby="material-heading" className="flex flex-col gap-2 text-sm">
+          <h2 id="material-heading" className="text-base font-medium">
+            Studiemateriell
+          </h2>
+          <ul className="flex flex-col gap-1">
+            {kinds.map((kind) => {
+              const href = stepHref(document.id, kind);
+              return (
+                href && (
+                  <li key={kind}>
+                    <Link href={href} className="underline underline-offset-4">
+                      Åpne {STEP_LABELS[kind].toLowerCase()}
+                    </Link>
+                  </li>
+                )
+              );
+            })}
+          </ul>
+        </nav>
       )}
     </>
   );

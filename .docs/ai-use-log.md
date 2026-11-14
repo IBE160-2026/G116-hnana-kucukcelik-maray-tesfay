@@ -190,3 +190,24 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - `tsc`, `npm run lint`, `npm run build` and `npx vitest run` from PowerShell (26 files, 417 tests, incl. the retry and Realtime isolation tests on dev) pass. The browser checks (live steps, toast, leaving and coming back, "Prøv igjen", screen reader) are the student's.
+
+---
+
+## 2026-11-14 — Story 2.3: Nøkkelbegreper og flashcards
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Moved the shared gateway logic (framing, effort `medium`, time-budget limits, failure mapping, one `ai_calls` row per attempt) from `lib/ai/summaries.ts` into `lib/ai/call.ts`, and added two calls on top of it: `generateKeyConcepts` (1–60 terms, each definition at most two sentences, counted without the abbreviations f.eks., bl.a., dvs., osv., ca., e.g., i.e.; duplicate terms dropped after normalising, the list ordered by lowest source page) and `generateFlashcards` (card count scaled by page count: 30 pages → 15–40, 3 pages → 5–10, 150 pages → 55–60). Both read the Document's page text, not the summaries, and fail the call on any rule broken, so nothing partial is saved.
+- `GENERATION_STEPS` is now `summaries, key_concepts, flashcards`; `startGeneration` freezes it on the job as `planned_steps`, and the runner and the step list read `planned_steps` (canonical order), so an old job still shows only "Sammendrag". The runner writes `failure_code` with every failure (`time_budget` for both time-budget stops, `error` otherwise); stale marking writes `stale`.
+- Gave each material kind its own page (`/sammendrag`, `/nokkelbegreper`, `/flashcards`) with a back link, page references on every item and `lang` from the job that wrote it; each finished step in the progress list has an "Åpne" link. Summaries left the Document page.
+- Wrote unit tests (sentence counting, duplicates, order, card ranges, page ranges, failure mapping, the three-step runner, `failure_code` per stop, planned steps in the step list) and extended the isolation test on dev (three steps and rows for a new job, old-style job gets `{summaries}`, B cannot read A's concepts or cards, an unplanned kind is refused, a time-budget stop resumes without using a retry, a real failure counts). Every `runJob` in the isolation tests goes through a helper that mocks all three calls.
+
+**What I (the student) did**
+- Reviewed and approved the spec; decided one route per material kind, planned steps frozen on the job row, that a time-budget stop does not use up a retry, and no "continue a completed job"; approved applying the migration to dev.
+
+**Problems the AI hit and how they were solved**
+- The isolation test for the 3-retry limit found a NULL-logic gap in the new `retry_generation_job`: for a failed job with `failure_code` null (rows from before this story) at `retry_count = 3`, `not (… and failure_code = 'time_budget')` is NULL, so the AS103 check was skipped and the update hit the `retry_count` check constraint (23514), shown as the generic error instead of the limit text. Fixed by the follow-up migration `20261114130000_retry_time_budget_null_fix.sql` (`is not distinct from`), applied to dev after the student's approval.
+
+**Verification**
+- `tsc`, `npm run lint` and `npm run build` pass; after the fix migration `npx vitest run` from PowerShell passes all 503 tests (28 files). No real Claude calls. The browser checks are the student's.

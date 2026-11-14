@@ -1,10 +1,12 @@
 import { isStaleJob } from "./cap";
 import { MESSAGE_GENERIC, REASON_STALE, RETRY_LIMIT } from "./messages";
 
-// The generation steps (AD-6, FR-15), in the order the runner runs them and
-// the Document page lists them. One constant for both. Stories 2.3–2.5
-// append key_concepts, flashcards, quiz and grounding. Pure: no Supabase or
-// Next.js imports, so the client component and tests can use it too.
+// The generation steps (AD-6, FR-15). GENERATION_STEPS is what a new job is
+// created to run; startGeneration freezes it onto the job row as
+// planned_steps (Story 2.3, decision 2), and the runner and the step list
+// read planned_steps, never this constant. Stories 2.4–2.5 append quiz and
+// grounding. Pure: no Supabase or Next.js imports, so the client component
+// and tests can use it too.
 
 export const STEP_LABELS = {
   summaries: "Sammendrag",
@@ -16,9 +18,41 @@ export const STEP_LABELS = {
 
 export type MaterialStep = keyof typeof STEP_LABELS;
 
-export const GENERATION_STEPS = ["summaries"] as const satisfies readonly MaterialStep[];
+/** Every step in the canonical AD-6 order. */
+export const STEP_ORDER = [
+  "summaries",
+  "key_concepts",
+  "flashcards",
+  "quiz",
+  "grounding",
+] as const satisfies readonly MaterialStep[];
+
+/** The steps a new job plans (sent as planned_steps by startGeneration). */
+export const GENERATION_STEPS = [
+  "summaries",
+  "key_concepts",
+  "flashcards",
+] as const satisfies readonly MaterialStep[];
 
 export type GenerationStep = (typeof GENERATION_STEPS)[number];
+
+/** A job's planned steps in the canonical order; unknown names dropped. */
+export function orderedSteps(planned: readonly string[]): MaterialStep[] {
+  return STEP_ORDER.filter((step) => planned.includes(step));
+}
+
+/** The route segment of each material kind that has its own page. */
+export const STEP_ROUTES: Partial<Record<MaterialStep, string>> = {
+  summaries: "sammendrag",
+  key_concepts: "nokkelbegreper",
+  flashcards: "flashcards",
+};
+
+/** The "Åpne" link of a finished step, or null when the kind has no page. */
+export function stepHref(documentId: string, step: MaterialStep): string | null {
+  const segment = STEP_ROUTES[step];
+  return segment ? `/documents/${documentId}/${segment}` : null;
+}
 
 /** ferdig / pågår / I kø / venter. */
 export type StepState = "done" | "active" | "queued" | "waiting";
@@ -37,20 +71,31 @@ export type JobView = {
   status: JobViewStatus;
   stale: boolean;
   failureReason: string | null;
-  steps: { step: GenerationStep; label: string; state: StepState }[];
+  steps: { step: MaterialStep; label: string; state: StepState }[];
 };
 
 export type JobRowForSteps = {
   status: string;
   steps_done: readonly string[];
+  /** The steps this job was created to run (frozen on the job row). */
+  planned_steps: readonly string[];
   failure_reason: string | null;
   heartbeat_at: string;
   /** How many times the job was retried (0–3); missing counts as 0. */
   retry_count?: number;
+  /** Why the job failed (time_budget | stale | error); missing counts as null. */
+  failure_code?: string | null;
 };
 
-/** True while "Prøv igjen" is still allowed for this job. */
-export function canRetry(job: Pick<JobRowForSteps, "retry_count">): boolean {
+/**
+ * True while "Prøv igjen" is still allowed for this job: always after a
+ * time-budget stop (it does not use up a retry, Story 2.3 decision 3),
+ * otherwise while fewer than RETRY_LIMIT retries were made.
+ */
+export function canRetry(
+  job: Partial<Pick<JobRowForSteps, "status" | "retry_count" | "failure_code">>,
+): boolean {
+  if (job.status === "failed" && job.failure_code === "time_budget") return true;
   return (job.retry_count ?? 0) < RETRY_LIMIT;
 }
 
@@ -61,8 +106,9 @@ function toStatus(value: string): JobViewStatus {
 }
 
 /**
- * What the Document page shows for a job row: "ferdig" for steps in
- * steps_done; "pågår" for the first step not done while the job is
+ * What the Document page shows for a job row, one entry per planned step
+ * in the canonical order (never the global constant, so an old job shows
+ * only what it was created to run): "ferdig" for steps in steps_done; "pågår" for the first step not done while the job is
  * running; "I kø" for the steps not done while it is queued; "venter"
  * otherwise. A stale job (heartbeat older than 6 minutes) is failed with
  * REASON_STALE.
@@ -72,7 +118,7 @@ export function stepStates(job: JobRowForSteps, now: Date): JobView {
   const status: JobViewStatus = stale ? "failed" : toStatus(job.status);
   const done = new Set(job.steps_done);
   let activeTaken = false;
-  const steps = GENERATION_STEPS.map((step) => {
+  const steps = orderedSteps(job.planned_steps).map((step) => {
     let state: StepState;
     if (done.has(step)) {
       state = "done";
@@ -112,18 +158,31 @@ export function announcementFor(before: JobView, after: JobView): string | null 
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
 /**
  * A Realtime payload's `new` record as a job row, or null unless it has a
- * string status, a steps_done array and a string heartbeat_at.
+ * string status, string arrays steps_done and planned_steps, and a string
+ * heartbeat_at.
  */
 export function parseJobPayload(payload: unknown): JobRowForSteps | null {
   if (typeof payload !== "object" || payload === null) return null;
   const record = payload as Record<string, unknown>;
-  const { status, steps_done, heartbeat_at, failure_reason, retry_count } = record;
+  const {
+    status,
+    steps_done,
+    planned_steps,
+    heartbeat_at,
+    failure_reason,
+    retry_count,
+    failure_code,
+  } = record;
   if (
     typeof status !== "string" ||
-    !Array.isArray(steps_done) ||
-    !steps_done.every((step) => typeof step === "string") ||
+    !isStringArray(steps_done) ||
+    !isStringArray(planned_steps) ||
     typeof heartbeat_at !== "string"
   ) {
     return null;
@@ -131,9 +190,11 @@ export function parseJobPayload(payload: unknown): JobRowForSteps | null {
   return {
     status,
     steps_done,
+    planned_steps,
     heartbeat_at,
     failure_reason: typeof failure_reason === "string" ? failure_reason : null,
     retry_count: typeof retry_count === "number" ? retry_count : 0,
+    failure_code: typeof failure_code === "string" ? failure_code : null,
   };
 }
 

@@ -508,6 +508,8 @@ So that I have material to study the most important terms with.
 **When** the student is on the Document page
 **Then** the step's "Åpne" link opens that list, and every item shows its pages (FR17, UX-DR11)
 
+*Decided in implementation (2026-11-14, see `spec-2-3-nokkelbegreper-flashcards.md`):* each material kind has its own route (`/documents/[id]/sammendrag`, `/nokkelbegreper`, `/flashcards`); a job's steps are frozen in `generation_jobs.planned_steps`; a time-budget stop does not count against the 3-retry limit; Key Concepts and Flashcards are made from the page text; the card count scales with the page count (30 pages → 15–40, never fewer than 5 or more than 60); Detail Level affects only summaries; documents that got summaries earlier need a new job for the new kinds.
+
 ### Story 2.4: Generere quiz
 
 As a student,

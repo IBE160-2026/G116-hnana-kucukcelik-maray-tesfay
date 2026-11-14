@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   GENERATION_STEPS,
   STEP_LABELS,
+  STEP_ROUTES,
   STEP_STATE_TEXT,
   announcementFor,
   canRetry,
   effectiveNow,
+  orderedSteps,
   parseJobPayload,
   pickNewerRow,
   shouldRefreshOnEnd,
+  stepHref,
   stepStates,
 } from "@/features/generation/steps";
 import { REASON_STALE, REASON_TIME_BUDGET } from "@/features/generation/messages";
@@ -23,14 +26,26 @@ const at = (minutesAgo: number) =>
 function job(
   status: string,
   steps_done: string[] = [],
-  over: { failure_reason?: string | null; heartbeat_at?: string } = {},
+  over: {
+    failure_reason?: string | null;
+    heartbeat_at?: string;
+    planned_steps?: string[];
+  } = {},
 ) {
-  return { status, steps_done, failure_reason: null, heartbeat_at: at(1), ...over };
+  // A Story 2.1/2.2 job planned summaries only (the migration backfill).
+  return {
+    status,
+    steps_done,
+    planned_steps: ["summaries"],
+    failure_reason: null,
+    heartbeat_at: at(1),
+    ...over,
+  };
 }
 
 describe("GENERATION_STEPS", () => {
-  it("holds only summaries for now, with the Norwegian labels", () => {
-    expect(GENERATION_STEPS).toEqual(["summaries"]);
+  it("plans summaries, key_concepts and flashcards, with the Norwegian labels", () => {
+    expect(GENERATION_STEPS).toEqual(["summaries", "key_concepts", "flashcards"]);
     expect(STEP_LABELS).toEqual({
       summaries: "Sammendrag",
       key_concepts: "Nøkkelbegreper",
@@ -162,10 +177,42 @@ describe("canRetry (max 3 retries per job)", () => {
   it("refuses once the job has been retried 3 times", () => {
     expect(canRetry({ retry_count: 3 })).toBe(false);
   });
+
+  it("Story 2.3: a failed time-budget stop stays retryable at retry_count 3", () => {
+    expect(canRetry({ status: "failed", failure_code: "time_budget", retry_count: 3 })).toBe(true);
+  });
+
+  it("Story 2.3: any other code (or a non-failed row) at 3 is refused", () => {
+    for (const failure_code of ["error", "stale", null]) {
+      expect(canRetry({ status: "failed", failure_code, retry_count: 3 })).toBe(false);
+    }
+    // A stale running job is not a time-budget stop.
+    expect(canRetry({ status: "running", failure_code: "time_budget", retry_count: 3 })).toBe(
+      false,
+    );
+    expect(canRetry({ status: "failed", failure_code: "error", retry_count: 2 })).toBe(true);
+  });
+});
+
+describe("parseJobPayload failure_code (Story 2.3)", () => {
+  const base = { status: "failed", steps_done: [], planned_steps: ["summaries"], heartbeat_at: "2026-11-13T12:00:00Z", failure_reason: "x" };
+
+  it("keeps a string failure_code; anything else is null", () => {
+    expect(parseJobPayload({ ...base, failure_code: "time_budget" })?.failure_code).toBe(
+      "time_budget",
+    );
+    expect(parseJobPayload(base)?.failure_code).toBeNull();
+    expect(parseJobPayload({ ...base, failure_code: 1 })?.failure_code).toBeNull();
+  });
+
+  it("a time-budget payload at the limit keeps Prøv igjen", () => {
+    const row = parseJobPayload({ ...base, failure_code: "time_budget", retry_count: 3 });
+    expect(row && canRetry(row)).toBe(true);
+  });
 });
 
 describe("parseJobPayload retry_count", () => {
-  const base = { status: "failed", steps_done: [], heartbeat_at: "2026-11-13T12:00:00Z", failure_reason: "x" };
+  const base = { status: "failed", steps_done: [], planned_steps: ["summaries"], heartbeat_at: "2026-11-13T12:00:00Z", failure_reason: "x" };
 
   it("keeps a numeric retry_count", () => {
     expect(parseJobPayload({ ...base, retry_count: 3 })?.retry_count).toBe(3);
@@ -182,6 +229,7 @@ describe("parseJobPayload", () => {
     id: "x",
     status: "running",
     steps_done: ["summaries"],
+    planned_steps: ["summaries", "key_concepts", "flashcards"],
     failure_reason: null,
     heartbeat_at: at(0),
   };
@@ -190,9 +238,11 @@ describe("parseJobPayload", () => {
     expect(parseJobPayload(valid)).toEqual({
       status: "running",
       steps_done: ["summaries"],
+      planned_steps: ["summaries", "key_concepts", "flashcards"],
       failure_reason: null,
       heartbeat_at: at(0),
       retry_count: 0,
+      failure_code: null,
     });
     expect(parseJobPayload({ ...valid, failure_reason: "Feil" })?.failure_reason).toBe("Feil");
     expect(parseJobPayload({ ...valid, failure_reason: undefined })?.failure_reason).toBeNull();
@@ -207,6 +257,79 @@ describe("parseJobPayload", () => {
     expect(parseJobPayload({ ...valid, steps_done: "summaries" })).toBeNull();
     expect(parseJobPayload({ ...valid, steps_done: [1] })).toBeNull();
     expect(parseJobPayload({ ...valid, heartbeat_at: null })).toBeNull();
+  });
+
+  it("null without a planned_steps string array (Story 2.3)", () => {
+    expect(parseJobPayload({ ...valid, planned_steps: undefined })).toBeNull();
+    expect(parseJobPayload({ ...valid, planned_steps: "summaries" })).toBeNull();
+    expect(parseJobPayload({ ...valid, planned_steps: [1] })).toBeNull();
+  });
+});
+
+describe("planned steps (Story 2.3)", () => {
+  const ALL = ["summaries", "key_concepts", "flashcards"];
+
+  it("a new job lists its three planned steps in order", () => {
+    expect(
+      stepStates(job("running", ["summaries"], { planned_steps: ALL }), NOW).steps,
+    ).toEqual([
+      { step: "summaries", label: "Sammendrag", state: "done" },
+      { step: "key_concepts", label: "Nøkkelbegreper", state: "active" },
+      { step: "flashcards", label: "Flashcards", state: "waiting" },
+    ]);
+  });
+
+  it("an old completed job shows only Sammendrag — ferdig, nothing venter", () => {
+    const view = stepStates(job("completed", ["summaries"]), NOW);
+    expect(view.steps).toEqual([{ step: "summaries", label: "Sammendrag", state: "done" }]);
+    expect(view.steps.some((s) => s.state === "waiting")).toBe(false);
+  });
+
+  it("planned steps follow the canonical AD-6 order; unknown names are dropped", () => {
+    expect(orderedSteps(["flashcards", "summaries", "nonsense", "key_concepts"])).toEqual(ALL);
+    expect(orderedSteps(["grounding", "quiz", "summaries"])).toEqual([
+      "summaries",
+      "quiz",
+      "grounding",
+    ]);
+    expect(orderedSteps([])).toEqual([]);
+  });
+
+  it("a time-budget stop: done steps ferdig, the rest venter", () => {
+    const view = stepStates(
+      job("failed", ["summaries"], {
+        planned_steps: ALL,
+        failure_reason: REASON_TIME_BUDGET,
+      }),
+      NOW,
+    );
+    expect(view.failureReason).toBe("tidsgrense – prøv igjen");
+    expect(view.steps.map((s) => s.state)).toEqual(["done", "waiting", "waiting"]);
+  });
+
+  it("each finished kind's announcement uses its label", () => {
+    const before = stepStates(job("running", ["summaries"], { planned_steps: ALL }), NOW);
+    const after = stepStates(
+      job("completed", ["summaries", "key_concepts", "flashcards"], { planned_steps: ALL }),
+      NOW,
+    );
+    expect(announcementFor(before, after)).toBe(
+      "Nøkkelbegreper er ferdig. Flashcards er ferdig. Studiemateriellet er klart.",
+    );
+  });
+
+  it("Åpne links: one route per material kind", () => {
+    expect(STEP_ROUTES).toEqual({
+      summaries: "sammendrag",
+      key_concepts: "nokkelbegreper",
+      flashcards: "flashcards",
+    });
+    expect(stepHref("doc-1", "summaries")).toBe("/documents/doc-1/sammendrag");
+    expect(stepHref("doc-1", "key_concepts")).toBe("/documents/doc-1/nokkelbegreper");
+    expect(stepHref("doc-1", "flashcards")).toBe("/documents/doc-1/flashcards");
+    // Kinds of later stories have no page yet.
+    expect(stepHref("doc-1", "quiz")).toBeNull();
+    expect(stepHref("doc-1", "grounding")).toBeNull();
   });
 });
 
