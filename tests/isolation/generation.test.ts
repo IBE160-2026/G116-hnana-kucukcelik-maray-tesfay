@@ -22,6 +22,7 @@ import {
 import { retryGenerationWith } from "@/features/generation/retry";
 import { getDocument } from "@/features/documents/queries";
 import {
+  getGroundingSummary,
   getLatestJob,
   getMaterialCounts,
   listFlashcards,
@@ -29,7 +30,7 @@ import {
   listMaterialKinds,
   listSummarySections,
 } from "@/features/generation/queries";
-import { runJob } from "@/features/generation/runner";
+import { FUNCTION_BUDGET_MS, runJob } from "@/features/generation/runner";
 import { startGenerationWith } from "@/features/generation/start";
 import { parseJobPayload, stepStates } from "@/features/generation/steps";
 import type { AiClient } from "@/lib/ai/client";
@@ -283,7 +284,7 @@ describe("generation: owner (positive control)", () => {
       .eq("id", jobA)
       .single();
     expect(planned.data).toEqual({
-      planned_steps: ["summaries", "key_concepts", "flashcards", "quiz"],
+      planned_steps: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
       failure_code: null,
     });
 
@@ -297,7 +298,7 @@ describe("generation: owner (positive control)", () => {
     await runMocked(jobA);
     expect(await jobRow(jobA)).toEqual({
       status: "completed",
-      steps_done: ["summaries", "key_concepts", "flashcards", "quiz"],
+      steps_done: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
       failure_reason: null,
       user_id: userA.id,
     });
@@ -316,7 +317,7 @@ describe("generation: owner (positive control)", () => {
       point_index: 0,
       source_pages: [1],
       user_id: userA.id,
-      verification_status: "pending",
+      verification_status: "unverified",
       edited_by_user: false,
       generation_job_id: jobA,
     });
@@ -336,7 +337,7 @@ describe("generation: owner (positive control)", () => {
     ]);
     expect(concepts?.[0]).toMatchObject({
       user_id: userA.id,
-      verification_status: "pending",
+      verification_status: "unverified",
       edited_by_user: false,
       generation_job_id: jobA,
     });
@@ -354,7 +355,7 @@ describe("generation: owner (positive control)", () => {
       back: "Svar 1.",
       source_pages: [1],
       user_id: userA.id,
-      verification_status: "pending",
+      verification_status: "unverified",
       generation_job_id: jobA,
     });
 
@@ -376,8 +377,8 @@ describe("generation: owner (positive control)", () => {
       user_id: userA.id,
       document_id: documentA,
       generation_job_id: jobA,
-      verification_status: "pending",
-      unverified_reason: null,
+      verification_status: "unverified",
+      unverified_reason: "Innholdet samsvarer ikke tydelig med teksten på side 1.",
       edited_by_user: false,
     });
     expect(questions?.[9]).toMatchObject({
@@ -1173,7 +1174,7 @@ describe("generation: time budget mid-job, then retry (Story 2.3)", () => {
       .single();
     expect(done.data).toEqual({
       status: "completed",
-      steps_done: ["summaries", "key_concepts", "flashcards", "quiz"],
+      steps_done: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
       failure_code: null,
       retry_count: 0,
     });
@@ -1666,6 +1667,346 @@ describe("generation: Realtime (Story 2.2)", () => {
       await userA.client.removeChannel(a.channel);
       await userB.client.removeChannel(b.channel);
     }
+  });
+});
+
+describe("generation: grounding (Story 2.5)", () => {
+  // The pages read "Side N av notatene om datamodellering" (makeNumberedPdf),
+  // so items about "notatene" / "datamodellering" are supported and items
+  // about photosynthesis or black holes are not. Jobs are inserted with the
+  // admin client (as the runner finds them), so the daily cap is not used.
+  let documentG: string;
+  const REASON_1 = "Innholdet samsvarer ikke tydelig med teksten på side 1.";
+  const REASON_2 = "Innholdet samsvarer ikke tydelig med teksten på side 2.";
+  const REASON_23 = "Innholdet samsvarer ikke tydelig med teksten på sidene 2 og 3.";
+
+  const G_SUMMARIES: SummariesOutput = {
+    sections: [
+      {
+        title: "Innledning",
+        first_page: 1,
+        last_page: 1,
+        points: Array.from({ length: 6 }, (_, i) => ({
+          text: i % 2 === 0 ? "Notatene handler om datamodellering." : "Kvantefysikk og sorte hull.",
+          source_pages: [1],
+        })),
+      },
+      {
+        title: "Hoveddel",
+        first_page: 2,
+        last_page: 3,
+        points: Array.from({ length: 6 }, (_, i) => ({
+          text: i % 2 === 0 ? "Datamodellering i notatene." : "Fotosyntese i grønne planter.",
+          source_pages: [2, 3],
+        })),
+      },
+    ],
+  };
+  const G_CONCEPTS: KeyConceptsOutput = {
+    concepts: [
+      { term: "Datamodellering", definition: "Står i notatene.", source_pages: [1] },
+      { term: "Kvantefysikk", definition: "Om sorte hull.", source_pages: [2] },
+      { term: "Notatene", definition: "Side tre av notatene.", source_pages: [3] },
+    ],
+  };
+  const G_CARDS: FlashcardsOutput = {
+    cards: Array.from({ length: 6 }, (_, i) =>
+      i % 2 === 0
+        ? { front: `Hva handler notatene om ${i}?`, back: "Datamodellering.", source_pages: [1] }
+        : { front: `Hva er fotosyntese ${i}?`, back: "Planter lager sukker.", source_pages: [2] },
+    ),
+  };
+  // Odd questions are unsupported, but their answers would match the page:
+  // grounding must compare only the question text (decision 2).
+  const G_QUIZ: QuizOutput = {
+    questions: Array.from({ length: 10 }, (_, i) => {
+      const question =
+        i % 2 === 0 ? `Hva sier notatene om datamodellering ${i}?` : `Hva er fotosyntese ${i}?`;
+      return i < 7
+        ? {
+            type: "multiple_choice" as const,
+            question,
+            options: [`A${i}`, `B${i}`, `C${i}`, `D${i}`],
+            correct_option: i % 4,
+            explanation: "Notatene om datamodellering sier dette.",
+            source_pages: [1],
+          }
+        : {
+            type: "short_answer" as const,
+            question,
+            model_answer: "Notatene om datamodellering.",
+            source_pages: [1],
+          };
+    }),
+  };
+
+  const grounded: Partial<Parameters<typeof runJob>[1]> = {
+    generate: (input, ctx) => generateSummaries(input, { ...ctx, client: fakeAiWith(G_SUMMARIES) }),
+    generateKeyConcepts: (input, ctx) =>
+      generateKeyConcepts(input, { ...ctx, client: fakeAiWith(G_CONCEPTS) }),
+    generateFlashcards: (input, ctx) =>
+      generateFlashcards(input, { ...ctx, client: fakeAiWith(G_CARDS) }),
+    generateQuiz: (input, ctx) => generateQuiz(input, { ...ctx, client: fakeAiWith(G_QUIZ) }),
+  };
+
+  async function insertJob(outputLanguage: "nb" | "en"): Promise<string> {
+    const { data, error } = await testAdminClient()
+      .from("generation_jobs")
+      .insert({
+        user_id: userA.id,
+        document_id: documentG,
+        status: "queued",
+        detail_level: "standard",
+        output_language: outputLanguage,
+        planned_steps: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
+      })
+      .select("id")
+      .single();
+    if (error || !data) throw new Error("job insert failed");
+    return data.id;
+  }
+
+  /** The verification fields of each table's rows for a job, in stored order. */
+  async function verification(jobId: string) {
+    const admin = testAdminClient();
+    const read = async (table: "summary_points" | "key_concepts" | "flashcards" | "questions") =>
+      (
+        await admin
+          .from(table)
+          .select("id, verification_status, unverified_reason, edited_by_user")
+          .eq("generation_job_id", jobId)
+          .order("created_at")
+          .order("id")
+      ).data ?? [];
+    return {
+      points: (
+        await admin
+          .from("summary_points")
+          .select("id, verification_status, unverified_reason, edited_by_user, source_pages")
+          .eq("generation_job_id", jobId)
+          .order("section_index")
+          .order("point_index")
+      ).data ?? [],
+      concepts: await read("key_concepts"),
+      cards: (
+        await admin
+          .from("flashcards")
+          .select("id, verification_status, unverified_reason, edited_by_user")
+          .eq("generation_job_id", jobId)
+          .order("position")
+      ).data ?? [],
+      questions: await read("questions"),
+    };
+  }
+
+  const statuses = (rows: { verification_status: string }[]) =>
+    rows.map((row) => row.verification_status);
+
+  beforeAll(async () => {
+    documentG = await uploadAndRegister(userA, PAGES);
+    const { data } = await testAdminClient()
+      .from("documents")
+      .select("detected_language")
+      .eq("id", documentG)
+      .single();
+    // The Norwegian test PDF is detected as nb.
+    expect(data?.detected_language).toBe("nb");
+  });
+
+  it("a same-language job grounds all four kinds as its last step; reasons name the pages", async () => {
+    const jobId = await insertJob("nb");
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await runMocked(jobId, grounded);
+    expect((await jobRow(jobId))?.status).toBe("completed");
+    expect((await jobRow(jobId))?.steps_done).toEqual([
+      "summaries",
+      "key_concepts",
+      "flashcards",
+      "quiz",
+      "grounding",
+    ]);
+
+    const v = await verification(jobId);
+    expect(statuses(v.points)).toEqual([
+      ...Array.from({ length: 6 }, (_, i) => (i % 2 === 0 ? "verified" : "unverified")),
+      ...Array.from({ length: 6 }, (_, i) => (i % 2 === 0 ? "verified" : "unverified")),
+    ]);
+    expect(v.points[1].unverified_reason).toBe(REASON_1);
+    expect(v.points[7].unverified_reason).toBe(REASON_23);
+    expect(v.points[0].unverified_reason).toBeNull();
+
+    const concepts = await listKeyConcepts(userA.client, documentG);
+    expect(concepts.map((c) => [c.term, c.verificationStatus, c.unverifiedReason])).toEqual([
+      ["Datamodellering", "verified", null],
+      ["Kvantefysikk", "unverified", REASON_2],
+      ["Notatene", "verified", null],
+    ]);
+    expect(concepts.every((c) => c.jobEnded && !c.editedByUser)).toBe(true);
+
+    expect(statuses(v.cards)).toEqual(
+      Array.from({ length: 6 }, (_, i) => (i % 2 === 0 ? "verified" : "unverified")),
+    );
+    expect(v.cards[1].unverified_reason).toBe(REASON_2);
+
+    // Questions: only the question text counts, never the answer columns.
+    const questions = await userA.client
+      .from("questions")
+      .select("position, verification_status, unverified_reason")
+      .eq("generation_job_id", jobId)
+      .order("position");
+    expect(questions.error).toBeNull();
+    expect(questions.data?.map((q) => q.verification_status)).toEqual(
+      Array.from({ length: 10 }, (_, i) => (i % 2 === 0 ? "verified" : "unverified")),
+    );
+    expect(questions.data?.[1].unverified_reason).toBe(REASON_1);
+
+    // The views and the combined sentence's count (6 + 1 + 3 + 5).
+    const sections = await listSummarySections(userA.client, documentG);
+    expect(sections[0].points[1]).toMatchObject({
+      verificationStatus: "unverified",
+      unverifiedReason: REASON_1,
+      editedByUser: false,
+      jobEnded: true,
+    });
+    const cards = await listFlashcards(userA.client, documentG);
+    expect(cards[0]).toMatchObject({ verificationStatus: "verified", unverifiedReason: null });
+    expect(await getGroundingSummary(userA.client, { documentId: documentG, jobId })).toEqual({
+      unverified: 15,
+    });
+
+    // The flagged share was logged with ids and counts only.
+    const entry = info.mock.calls
+      .map((args) => JSON.parse(String(args[0])) as Record<string, unknown>)
+      .find((e) => e.event === "grounding_flagged_share" && e.jobId === jobId);
+    expect(entry).toEqual({
+      event: "grounding_flagged_share",
+      userId: userA.id,
+      documentId: documentG,
+      jobId,
+      total: 31,
+      flagged: 15,
+      share: 0.484,
+    });
+  });
+
+  it("B cannot read A's verification fields or grounding summary", async () => {
+    const latest = await getLatestJob(userA.client, documentG);
+    const jobId = latest!.id;
+    for (const table of ["summary_points", "key_concepts", "flashcards"] as const) {
+      const { data, error } = await userB.client
+        .from(table)
+        .select("id, verification_status, unverified_reason, edited_by_user")
+        .eq("generation_job_id", jobId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    }
+    const questions = await userB.client
+      .from("questions")
+      .select("id, verification_status, unverified_reason, edited_by_user")
+      .eq("generation_job_id", jobId);
+    expect(questions.error).toBeNull();
+    expect(questions.data).toEqual([]);
+    expect(await listSummarySections(userB.client, documentG)).toEqual([]);
+    expect(await listKeyConcepts(userB.client, documentG)).toEqual([]);
+    expect(await listFlashcards(userB.client, documentG)).toEqual([]);
+    expect(await getGroundingSummary(userB.client, { documentId: documentG, jobId })).toBeNull();
+    // And students still cannot write the verification columns, even on their own rows.
+    const write = await userA.client
+      .from("flashcards")
+      .update({ verification_status: "verified", unverified_reason: null })
+      .eq("generation_job_id", jobId)
+      .select("id");
+    expect(write.error).not.toBeNull();
+  });
+
+  it("a job whose Output Language differs from the Document's language: grounding skipped, items stay pending", async () => {
+    const jobId = await insertJob("en");
+    await runMocked(jobId, grounded);
+    expect(await jobRow(jobId)).toMatchObject({
+      status: "completed",
+      steps_done: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
+    });
+    const v = await verification(jobId);
+    for (const rows of [v.points, v.concepts, v.cards, v.questions]) {
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((r) => r.verification_status === "pending" && r.unverified_reason === null)).toBe(true);
+    }
+    expect(await getGroundingSummary(userA.client, { documentId: documentG, jobId })).toBeNull();
+    const cards = await listFlashcards(userA.client, documentG);
+    // "Ikke sjekket" without the edited line once the job has ended.
+    expect(cards[0]).toMatchObject({
+      verificationStatus: "pending",
+      editedByUser: false,
+      jobEnded: true,
+      lang: "en",
+    });
+  });
+
+  it("an edited row is never overwritten: time budget before grounding, edit, Prøv igjen resumes at grounding", async () => {
+    const jobId = await insertJob("nb");
+    const startedAt = Date.now();
+    let quizDone = false;
+    await runMocked(jobId, {
+      ...grounded,
+      startedAt,
+      generateQuiz: async (input, ctx) => {
+        const out = await grounded.generateQuiz!(input, ctx);
+        quizDone = true;
+        return out;
+      },
+      // < 5 s left once the quiz is saved.
+      now: () => (quizDone ? startedAt + FUNCTION_BUDGET_MS - 1_000 : Date.now()),
+    });
+    const stopped = await testAdminClient()
+      .from("generation_jobs")
+      .select("status, steps_done, failure_reason, failure_code, retry_count")
+      .eq("id", jobId)
+      .single();
+    expect(stopped.data).toEqual({
+      status: "failed",
+      steps_done: ["summaries", "key_concepts", "flashcards", "quiz"],
+      failure_reason: REASON_TIME_BUDGET,
+      failure_code: "time_budget",
+      retry_count: 0,
+    });
+    const before = await verification(jobId);
+    expect(statuses(before.cards).every((s) => s === "pending")).toBe(true);
+    // A failed job's pending items show "Ikke sjekket" (job ended).
+    expect((await listFlashcards(userA.client, documentG))[0]).toMatchObject({
+      verificationStatus: "pending",
+      jobEnded: true,
+    });
+
+    // A student edit (Epic 4) as the database will have it: a supported
+    // card and an unsupported point.
+    const editedCard = before.cards[0].id;
+    const editedPoint = before.points[1].id;
+    const admin = testAdminClient();
+    expect((await admin.from("flashcards").update({ edited_by_user: true }).eq("id", editedCard)).error).toBeNull();
+    expect((await admin.from("summary_points").update({ edited_by_user: true }).eq("id", editedPoint)).error).toBeNull();
+
+    const retried = await retryGenerationWith(userA.client, { jobId }, { schedule: () => {} });
+    expect(retried.ok).toBe(true);
+    const summaries = vi.fn(grounded.generate!);
+    await runMocked(jobId, { ...grounded, generate: summaries });
+    expect(summaries).not.toHaveBeenCalled();
+    expect(await jobRow(jobId)).toMatchObject({
+      status: "completed",
+      steps_done: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
+    });
+    const after = await verification(jobId);
+    const card = after.cards.find((c) => c.id === editedCard);
+    const point = after.points.find((p) => p.id === editedPoint);
+    expect(card).toMatchObject({ verification_status: "pending", unverified_reason: null, edited_by_user: true });
+    expect(point).toMatchObject({ verification_status: "pending", unverified_reason: null, edited_by_user: true });
+    // Everything else was graded.
+    expect(after.cards.filter((c) => c.id !== editedCard).every((c) => c.verification_status !== "pending")).toBe(true);
+    expect(after.points.filter((p) => p.id !== editedPoint).every((p) => p.verification_status !== "pending")).toBe(true);
+    const listed = (await listFlashcards(userA.client, documentG)).find((c) => c.id === editedCard);
+    expect(listed).toMatchObject({ verificationStatus: "pending", editedByUser: true, jobEnded: true });
+    // The time-budget stop did not use a retry.
+    const count = await admin.from("generation_jobs").select("retry_count").eq("id", jobId).single();
+    expect(count.data?.retry_count).toBe(0);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   REASON_STALE,
   RETRY_LIMIT,
   messageCompletedWithCounts,
+  messageUnverifiedCount,
 } from "./messages";
 
 // The generation steps (AD-6, FR-15). GENERATION_STEPS is what a new job is
@@ -39,6 +40,7 @@ export const GENERATION_STEPS = [
   "key_concepts",
   "flashcards",
   "quiz",
+  "grounding",
 ] as const satisfies readonly MaterialStep[];
 
 export type GenerationStep = (typeof GENERATION_STEPS)[number];
@@ -151,19 +153,33 @@ export function stepStates(job: JobRowForSteps, now: Date): JobView {
 export type MaterialCounts = { flashcards: number; questions: number };
 
 /**
+ * The grounding result of one job (Story 2.5): how many of its items are
+ * unverified. null when unknown, or when the language gate skipped
+ * grounding for the job (decision 4).
+ */
+export type GroundingSummary = { unverified: number };
+
+/**
  * The text for a completed job (Story 2.4): "Ferdig! Du har N kort og M
  * spørsmål klare." when the job planned quiz and the counts are known (read
  * by the server once the job had completed), otherwise the generic
- * "Studiemateriellet er klart." Never guessed counts.
+ * "Studiemateriellet er klart." Story 2.5 appends "N ikke verifisert." when
+ * the job planned grounding, ran it and the count is known and not zero:
+ * one combined sentence. Never guessed counts.
  */
 export function completionText(
   plannedSteps: readonly string[],
   counts: MaterialCounts | null,
+  grounding: GroundingSummary | null = null,
 ): string {
-  if (plannedSteps.includes("quiz") && counts) {
-    return messageCompletedWithCounts(counts.flashcards, counts.questions);
+  const base =
+    plannedSteps.includes("quiz") && counts
+      ? messageCompletedWithCounts(counts.flashcards, counts.questions)
+      : MESSAGE_COMPLETED;
+  if (plannedSteps.includes("grounding") && grounding && grounding.unverified > 0) {
+    return `${base} ${messageUnverifiedCount(grounding.unverified)}`;
   }
-  return MESSAGE_COMPLETED;
+  return base;
 }
 
 /** The status line above the steps; a completed job's is completionText. */
@@ -179,36 +195,66 @@ export function statusLineText(
   status: JobViewStatus,
   plannedSteps: readonly string[],
   counts: MaterialCounts | null,
+  grounding: GroundingSummary | null = null,
 ): string {
-  return status === "completed" ? completionText(plannedSteps, counts) : STATUS_TEXT[status];
+  return status === "completed"
+    ? completionText(plannedSteps, counts, grounding)
+    : STATUS_TEXT[status];
 }
 
 /**
  * The follow-up announcement once the counts arrive with the refresh after
- * a job completed while the page was open (Story 2.4). `announced` is the
- * completion text announced when the job completed on this page, or null
- * if it did not (e.g. the page loaded with the job already completed).
- * Returns the count sentence to announce, or null: nothing unless the job
- * completed on this page, is still completed, planned quiz and the counts
- * are known, and nothing when that sentence was already announced. The
- * caller records the returned text as announced, so it is said once.
+ * a job completed while the page was open (Story 2.4; Story 2.5 adds the
+ * unverified count). `announced` is the completion text announced when the
+ * job completed on this page, or null if it did not (e.g. the page loaded
+ * with the job already completed). Returns the combined sentence to
+ * announce, or null: nothing unless the job completed on this page, is
+ * still completed and something beyond the generic text is known (the
+ * counts of a job that planned quiz, or the unverified count of a job that
+ * planned and ran grounding), and nothing when that sentence was already
+ * announced. The caller records the returned text as announced, so it is
+ * said once.
  */
 export function completionFollowUp(
   announced: string | null,
   status: JobViewStatus,
   plannedSteps: readonly string[],
   counts: MaterialCounts | null,
+  grounding: GroundingSummary | null = null,
 ): string | null {
-  if (announced === null || status !== "completed" || counts === null) return null;
-  if (!plannedSteps.includes("quiz")) return null;
-  const text = completionText(plannedSteps, counts);
+  if (announced === null || status !== "completed") return null;
+  const text = completionText(plannedSteps, counts, grounding);
+  if (text === MESSAGE_COMPLETED) return null;
   return text === announced ? null : text;
+}
+
+/** True when `grounding` entered the steps that are done. */
+export function groundingJustDone(before: JobView, after: JobView): boolean {
+  const done = (view: JobView) =>
+    view.steps.some((step) => step.step === "grounding" && step.state === "done");
+  return done(after) && !done(before);
+}
+
+/**
+ * Whether the Document page refetches after a change (UX-DR12): once when
+ * steps_done gains grounding, and once when the job really ends (not a
+ * local stale view); a change that does both refetches once. The end still
+ * refetches after a grounding refetch, because only then does the server
+ * render the ended job (e.g. the settings form again).
+ */
+export function refreshAfter(before: JobView, after: JobView): "grounding" | "end" | null {
+  if (shouldRefreshOnEnd(before, after)) return "end";
+  if (groundingJustDone(before, after) && !after.stale) return "grounding";
+  return null;
 }
 
 /**
  * What to announce when the view changes from `before` to `after`;
  * `completion` is the text for a job that has just completed (see
- * completionText).
+ * completionText). Grounding, when it is the last planned step, gets no
+ * "Kvalitetssjekk er ferdig." of its own: its result is part of the one
+ * combined completion sentence, even when steps_done gains grounding and the
+ * job completes in two separate updates (Story 2.5, UX-DR12).
  */
 export function announcementFor(
   before: JobView,
@@ -217,7 +263,9 @@ export function announcementFor(
 ): string | null {
   const parts: string[] = [];
   const wasDone = new Set<string>(before.steps.filter((s) => s.state === "done").map((s) => s.step));
+  const lastStep = after.steps.at(-1)?.step;
   for (const step of after.steps) {
+    if (step.step === "grounding" && step.step === lastStep) continue;
     if (step.state === "done" && !wasDone.has(step.step)) {
       parts.push(`${step.label} er ferdig.`);
     }

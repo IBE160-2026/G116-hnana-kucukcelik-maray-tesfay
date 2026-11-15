@@ -125,8 +125,9 @@ describe("startGenerationWith", () => {
       document_id: DOCUMENT,
       detail_level: "standard",
       output_language: "nb",
-      // Story 2.3: the planned steps frozen on the row (quiz since Story 2.4).
-      planned_steps: ["summaries", "key_concepts", "flashcards", "quiz"],
+      // Story 2.3: the planned steps frozen on the row (quiz since Story 2.4,
+      // grounding since Story 2.5).
+      planned_steps: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
     });
   });
 

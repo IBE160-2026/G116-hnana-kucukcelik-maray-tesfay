@@ -1,14 +1,18 @@
 import {
   DETAIL_LEVELS,
   OUTPUT_LANGUAGES,
+  canGround,
   generateFlashcards,
   generateKeyConcepts,
   generateQuiz,
   generateSummaries,
+  groundItems,
   type AiCallContext,
   type AiFailureReason,
   type DetailLevel,
   type DocumentPageText,
+  type GroundingItem,
+  type GroundingVerdict,
   type OutputLanguage,
 } from "@/lib/ai";
 import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
@@ -33,7 +37,9 @@ import { orderedSteps, type MaterialStep } from "./steps";
 // created, Story 2.3) in the canonical AD-6 order; steps already in
 // steps_done are skipped, so a retried job resumes at its first unfinished
 // step. Every failure writes failure_code with failure_reason: time_budget
-// for the two time-budget stops, error for everything else.
+// for the two time-budget stops, error for everything else. The last step,
+// grounding (Story 2.5), makes no Claude call: it updates the verification
+// columns of the job's material directly and appends its own steps_done.
 
 /** The function's time budget (maxDuration of /documents/[documentId]). */
 export const FUNCTION_BUDGET_MS = 300_000;
@@ -41,6 +47,16 @@ export const FUNCTION_BUDGET_MS = 300_000;
 export const MIN_TIME_FOR_STEP_MS = 90_000;
 /** No Claude call is started with less than this left. */
 export const MIN_TIME_FOR_CALL_MS = 90_000;
+/**
+ * The grounding step makes no network call and takes well under a second,
+ * so it has its own, much smaller guard in place of MIN_TIME_FOR_STEP_MS
+ * (Story 2.5).
+ */
+export const MIN_TIME_FOR_GROUNDING_MS = 5_000;
+/** Ids per conditional grounding update (keeps the request URL short). */
+const GROUNDING_UPDATE_CHUNK = 100;
+/** Grounding updates of one kind that run at the same time. */
+const GROUNDING_UPDATE_CONCURRENCY = 4;
 
 export type RunOptions = {
   /** When the request started (Date.now()), for the time budget. */
@@ -56,7 +72,12 @@ export type RunOptions = {
 
 type Ids = { userId: string; documentId: string; jobId: string };
 
-type LoadedDocument = { pages: DocumentPageText[]; pageCount: number };
+type LoadedDocument = {
+  pages: DocumentPageText[];
+  pageCount: number;
+  /** documents.detected_language ('nb' | 'en' | null), for grounding. */
+  detectedLanguage: string | null;
+};
 
 type StepContext = {
   db: AdminClient;
@@ -110,13 +131,17 @@ async function loadDocument(ctx: StepContext): Promise<LoadedDocument | null> {
   if (pages.error) throw new Error(`pages read failed: ${pages.error.code}`);
   const document = await db
     .from("documents")
-    .select("page_count")
+    .select("page_count, detected_language")
     .eq("id", ids.documentId)
     .eq("user_id", ids.userId)
     .maybeSingle();
   if (document.error) throw new Error(`document read failed: ${document.error.code}`);
   if (!document.data) return null;
-  ctx.document = { pages: pages.data ?? [], pageCount: document.data.page_count ?? 0 };
+  ctx.document = {
+    pages: pages.data ?? [],
+    pageCount: document.data.page_count ?? 0,
+    detectedLanguage: document.data.detected_language ?? null,
+  };
   return ctx.document;
 }
 
@@ -162,9 +187,239 @@ const STEP_CALLS: Partial<Record<MaterialStep, StepCall>> = {
     ),
 };
 
+// ---- Grounding (Story 2.5, AD-8) -------------------------------------------
+
+/** The four material tables grounding checks, in AD-6 order. */
+const GROUNDING_TABLES = ["summary_points", "key_concepts", "flashcards", "questions"] as const;
+type GroundingTable = (typeof GROUNDING_TABLES)[number];
+
+/** A grounding read or write failed; the step fails with REASON_SAVE_FAILED. */
+class GroundingWriteError extends Error {}
+
+/**
+ * The job's still-pending, never-edited rows of one table, as the text a
+ * student reads for that kind. For questions only the question text is
+ * read, never correct_option, explanation or model_answer (decision 2).
+ */
+async function readPendingItems(
+  ctx: StepContext,
+  table: GroundingTable,
+): Promise<GroundingItem[]> {
+  const { db, ids } = ctx;
+  switch (table) {
+    case "summary_points": {
+      const { data, error } = await db
+        .from("summary_points")
+        .select("id, text, source_pages")
+        .eq("generation_job_id", ids.jobId)
+        .eq("user_id", ids.userId)
+        .eq("verification_status", "pending")
+        .eq("edited_by_user", false);
+      if (error) throw new GroundingWriteError(error.code);
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        text: row.text,
+        sourcePages: row.source_pages,
+      }));
+    }
+    case "key_concepts": {
+      const { data, error } = await db
+        .from("key_concepts")
+        .select("id, term, definition, source_pages")
+        .eq("generation_job_id", ids.jobId)
+        .eq("user_id", ids.userId)
+        .eq("verification_status", "pending")
+        .eq("edited_by_user", false);
+      if (error) throw new GroundingWriteError(error.code);
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        text: `${row.term}. ${row.definition}`,
+        sourcePages: row.source_pages,
+      }));
+    }
+    case "flashcards": {
+      const { data, error } = await db
+        .from("flashcards")
+        .select("id, front, back, source_pages")
+        .eq("generation_job_id", ids.jobId)
+        .eq("user_id", ids.userId)
+        .eq("verification_status", "pending")
+        .eq("edited_by_user", false);
+      if (error) throw new GroundingWriteError(error.code);
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        text: `${row.front} ${row.back}`,
+        sourcePages: row.source_pages,
+      }));
+    }
+    case "questions": {
+      // Decision 2: id, question and source_pages only.
+      const { data, error } = await db
+        .from("questions")
+        .select("id, question, source_pages")
+        .eq("generation_job_id", ids.jobId)
+        .eq("user_id", ids.userId)
+        .eq("verification_status", "pending")
+        .eq("edited_by_user", false);
+      if (error) throw new GroundingWriteError(error.code);
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        text: row.question,
+        sourcePages: row.source_pages,
+      }));
+    }
+  }
+}
+
+function chunks<T>(values: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Writes the verdicts in batches: one update for the verified ids, one per
+ * distinct reason for the unverified ones. Every update matches only rows
+ * that are still pending and not edited, so a row a student edited after
+ * the read is left alone (AD-11). Returns how many rows were written as
+ * verified and as unverified.
+ */
+async function writeVerdicts(
+  ctx: StepContext,
+  table: GroundingTable,
+  verdicts: readonly GroundingVerdict[],
+): Promise<{ written: number; flagged: number }> {
+  const { db, ids } = ctx;
+  const groups = new Map<string | null, string[]>();
+  for (const verdict of verdicts) {
+    const key = verdict.status === "verified" ? null : (verdict.reason ?? "");
+    const group = groups.get(key) ?? [];
+    group.push(verdict.id);
+    groups.set(key, group);
+  }
+  const updates: { reason: string | null; chunk: string[] }[] = [];
+  for (const [reason, groupIds] of groups) {
+    for (const chunk of chunks(groupIds, GROUNDING_UPDATE_CHUNK)) updates.push({ reason, chunk });
+  }
+  const writeOne = async ({ reason, chunk }: { reason: string | null; chunk: string[] }) => {
+    const { data, error } = await db
+      .from(table)
+      .update(
+        reason === null
+          ? { verification_status: "verified", unverified_reason: null }
+          : { verification_status: "unverified", unverified_reason: reason },
+      )
+      .in("id", chunk)
+      .eq("generation_job_id", ids.jobId)
+      .eq("user_id", ids.userId)
+      .eq("verification_status", "pending")
+      .eq("edited_by_user", false)
+      .select("id");
+    if (error) throw new GroundingWriteError(error.code);
+    return { flagged: reason !== null, count: (data ?? []).length };
+  };
+  let written = 0;
+  let flagged = 0;
+  // Each group's update is independent: run them a few at a time, so a job
+  // with many distinct page sets does not need one round trip after another.
+  for (const batch of chunks(updates, GROUNDING_UPDATE_CONCURRENCY)) {
+    for (const result of await Promise.all(batch.map(writeOne))) {
+      written += result.count;
+      if (result.flagged) flagged += result.count;
+    }
+  }
+  return { written, flagged };
+}
+
+/**
+ * Appends "grounding" to steps_done once (it bypasses replace_material,
+ * which does this for the other kinds), only while the job is running.
+ * false: the job is gone or no longer running.
+ */
+async function markGroundingDone(ctx: StepContext): Promise<boolean> {
+  const { db, ids } = ctx;
+  const current = await db
+    .from("generation_jobs")
+    .select("status, steps_done")
+    .eq("id", ids.jobId)
+    .maybeSingle();
+  if (current.error) throw new GroundingWriteError(current.error.code);
+  if (!current.data || current.data.status !== "running") return false;
+  if (current.data.steps_done.includes("grounding")) return true;
+  const updated = await db
+    .from("generation_jobs")
+    .update({ steps_done: [...current.data.steps_done, "grounding"] })
+    .eq("id", ids.jobId)
+    .eq("status", "running")
+    .select("id");
+  if (updated.error) throw new GroundingWriteError(updated.error.code);
+  return (updated.data ?? []).length > 0;
+}
+
+/**
+ * The grounding step (FR19, AD-8): no Claude call. For each material kind,
+ * unless the job's Output Language differs from the Document's detected
+ * language (decision 4: the items then stay pending), the job's pending,
+ * unedited rows are compared with the text of their own source pages and
+ * marked verified or unverified. Then steps_done gains "grounding" and the
+ * share of flagged items is logged (ids and counts only).
+ */
+async function runGroundingStep(
+  ctx: StepContext,
+  document: LoadedDocument,
+): Promise<StepResult> {
+  const { ids } = ctx;
+  const gated = !canGround(ctx.outputLanguage, document.detectedLanguage);
+  let total = 0;
+  let flagged = 0;
+  try {
+    if (!gated) {
+      for (const table of GROUNDING_TABLES) {
+        const items = await readPendingItems(ctx, table);
+        if (items.length === 0) continue;
+        const verdicts = groundItems(items, document.pages, ctx.outputLanguage);
+        const result = await writeVerdicts(ctx, table, verdicts);
+        total += result.written;
+        flagged += result.flagged;
+      }
+    }
+    if (!(await markGroundingDone(ctx))) return { kind: "cancelled" };
+  } catch (error) {
+    if (!(error instanceof GroundingWriteError)) throw error;
+    logEvent("job_save_failed", { ...ids, step: "grounding" });
+    return { kind: "failed", reason: REASON_SAVE_FAILED, code: "error" };
+  }
+  if (gated) {
+    logEvent("grounding_skipped_language", ids);
+  } else {
+    console.info(
+      JSON.stringify({
+        event: "grounding_flagged_share",
+        ...ids,
+        total,
+        flagged,
+        share: total === 0 ? 0 : Math.round((flagged / total) * 1000) / 1000,
+      }),
+    );
+  }
+  return { kind: "ok" };
+}
+
 /** One step: read the Document, one Claude call, one replace_material. */
 async function runStep(step: MaterialStep, ctx: StepContext): Promise<StepResult> {
   const { db, ids } = ctx;
+  if (step === "grounding") {
+    let document: LoadedDocument | null;
+    try {
+      document = await loadDocument(ctx);
+    } catch {
+      logEvent("job_save_failed", { ...ids, step });
+      return { kind: "failed", reason: REASON_SAVE_FAILED, code: "error" };
+    }
+    // Deleted meanwhile; the cascade removes the job too.
+    if (!document) return { kind: "cancelled" };
+    return runGroundingStep(ctx, document);
+  }
   const call = STEP_CALLS[step];
   // A planned step this code cannot run (a later story's kind).
   if (!call) {
@@ -349,7 +604,9 @@ export async function runJob(jobId: string, options: RunOptions): Promise<void> 
         return;
       }
 
-      if (deadline - now() < MIN_TIME_FOR_STEP_MS) {
+      // Grounding makes no Claude call: its own, much smaller guard.
+      const minTime = step === "grounding" ? MIN_TIME_FOR_GROUNDING_MS : MIN_TIME_FOR_STEP_MS;
+      if (deadline - now() < minTime) {
         await finish("failed", REASON_TIME_BUDGET, "time_budget");
         return;
       }

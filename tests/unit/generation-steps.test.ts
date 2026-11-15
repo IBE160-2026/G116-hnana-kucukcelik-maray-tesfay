@@ -12,7 +12,9 @@ import {
   effectiveNow,
   orderedSteps,
   parseJobPayload,
+  groundingJustDone,
   pickNewerRow,
+  refreshAfter,
   shouldRefreshOnEnd,
   statusLineText,
   stepHref,
@@ -48,8 +50,10 @@ function job(
 }
 
 describe("GENERATION_STEPS", () => {
-  it("plans summaries, key_concepts, flashcards and quiz, with the Norwegian labels", () => {
-    expect(GENERATION_STEPS).toEqual(["summaries", "key_concepts", "flashcards", "quiz"]);
+  it("plans summaries, key_concepts, flashcards, quiz and grounding (Story 2.5), with the Norwegian labels", () => {
+    expect(GENERATION_STEPS).toEqual(["summaries", "key_concepts", "flashcards", "quiz", "grounding"]);
+    // Now the whole canonical order.
+    expect(orderedSteps(GENERATION_STEPS)).toEqual([...GENERATION_STEPS]);
     expect(STEP_LABELS).toEqual({
       summaries: "Sammendrag",
       key_concepts: "Nøkkelbegreper",
@@ -490,6 +494,187 @@ describe("quiz step (Story 2.4)", () => {
   it("completionFollowUp: nothing unless the job is completed", () => {
     expect(completionFollowUp("Studiemateriellet er klart.", "failed", NEW, COUNTS)).toBeNull();
     expect(completionFollowUp("Studiemateriellet er klart.", "running", NEW, COUNTS)).toBeNull();
+  });
+});
+
+describe("grounding step (Story 2.5)", () => {
+  const PRE = ["summaries", "key_concepts", "flashcards", "quiz"];
+  const ALL = [...PRE, "grounding"];
+  const COUNTS = { flashcards: 30, questions: 12 };
+  const GROUNDED = { unverified: 3 };
+
+  it("a new job lists five steps; Kvalitetssjekk is pågår after quiz, then ferdig", () => {
+    expect(stepStates(job("running", PRE, { planned_steps: ALL }), NOW).steps.at(-1)).toEqual({
+      step: "grounding",
+      label: "Kvalitetssjekk",
+      state: "active",
+    });
+    expect(stepStates(job("completed", ALL, { planned_steps: ALL }), NOW).steps.at(-1)).toEqual({
+      step: "grounding",
+      label: "Kvalitetssjekk",
+      state: "done",
+    });
+    // No material page of its own.
+    expect(stepHref("doc-1", "grounding")).toBeNull();
+  });
+
+  it("a pre-2.5 job (no grounding planned) shows no Kvalitetssjekk step", () => {
+    const view = stepStates(job("completed", PRE, { planned_steps: PRE }), NOW);
+    expect(view.steps.map((s) => s.step)).toEqual(PRE);
+  });
+
+  it("completionText: one combined sentence with the unverified count", () => {
+    expect(completionText(ALL, COUNTS, GROUNDED)).toBe(
+      "Ferdig! Du har 30 kort og 12 spørsmål klare. 3 ikke verifisert.",
+    );
+    expect(completionText(ALL, null, GROUNDED)).toBe("Studiemateriellet er klart. 3 ikke verifisert.");
+    expect(completionText(["summaries", "grounding"], COUNTS, GROUNDED)).toBe(
+      "Studiemateriellet er klart. 3 ikke verifisert.",
+    );
+    // Zero unverified: the unverified part is left out (review pass 1, B6/E6).
+    expect(completionText(ALL, COUNTS, { unverified: 0 })).toBe(
+      "Ferdig! Du har 30 kort og 12 spørsmål klare.",
+    );
+    expect(completionText(ALL, null, { unverified: 0 })).toBe("Studiemateriellet er klart.");
+    expect(completionText(ALL, COUNTS, { unverified: 1 })).toBe(
+      "Ferdig! Du har 30 kort og 12 spørsmål klare. 1 ikke verifisert.",
+    );
+    // Not known (failed read) or skipped by the language gate: no count.
+    expect(completionText(ALL, COUNTS, null)).toBe("Ferdig! Du har 30 kort og 12 spørsmål klare.");
+    expect(completionText(ALL, COUNTS)).toBe("Ferdig! Du har 30 kort og 12 spørsmål klare.");
+    // A pre-2.5 job never gets it, even with a summary.
+    expect(completionText(PRE, COUNTS, GROUNDED)).toBe(
+      "Ferdig! Du har 30 kort og 12 spørsmål klare.",
+    );
+    expect(statusLineText("completed", ALL, COUNTS, GROUNDED)).toBe(
+      "Ferdig! Du har 30 kort og 12 spørsmål klare. 3 ikke verifisert.",
+    );
+    expect(statusLineText("running", ALL, COUNTS, GROUNDED)).toBe(STATUS_TEXT.running);
+  });
+
+  it("the completion announcement is the one combined sentence", () => {
+    const before = stepStates(job("running", PRE, { planned_steps: ALL }), NOW);
+    const after = stepStates(job("completed", ALL, { planned_steps: ALL }), NOW);
+    // Grounding is the last planned step: no "Kvalitetssjekk er ferdig." of its own.
+    expect(announcementFor(before, after, completionText(ALL, COUNTS, GROUNDED))).toBe(
+      "Ferdig! Du har 30 kort og 12 spørsmål klare. 3 ikke verifisert.",
+    );
+  });
+
+  // The page's sequence (job-progress.tsx): announcementFor on every view
+  // change, the announced completion recorded, completionFollowUp once the
+  // refresh delivers counts/summary. Returns everything announced.
+  function simulate(
+    events: { done: string[]; status: string; counts: typeof COUNTS | null; grounding: typeof GROUNDED | null }[],
+  ): string[] {
+    const said: string[] = [];
+    let announced: string | null = null;
+    let before = stepStates(job("running", PRE, { planned_steps: ALL }), NOW);
+    for (const event of events) {
+      const after = stepStates(job(event.status, event.done, { planned_steps: ALL }), NOW);
+      const completion = completionText(ALL, event.counts, event.grounding);
+      const text = announcementFor(before, after, completion);
+      if (text) said.push(text);
+      if (before.status !== "completed" && after.status === "completed") announced = completion;
+      const follow = completionFollowUp(announced, after.status, ALL, event.counts, event.grounding);
+      if (follow) {
+        announced = follow;
+        said.push(follow);
+      }
+      before = after;
+    }
+    return said;
+  }
+
+  it("two updates (grounding done, then completed), summary read before the completion: one message", () => {
+    expect(
+      simulate([
+        // steps_done gains grounding: nothing announced; the refresh reads counts + summary.
+        { done: ALL, status: "running", counts: null, grounding: null },
+        { done: ALL, status: "running", counts: COUNTS, grounding: GROUNDED },
+        { done: ALL, status: "completed", counts: COUNTS, grounding: GROUNDED },
+        // The end refresh brings the same values: nothing more.
+        { done: ALL, status: "completed", counts: COUNTS, grounding: GROUNDED },
+      ]),
+    ).toEqual(["Ferdig! Du har 30 kort og 12 spørsmål klare. 3 ikke verifisert."]);
+  });
+
+  it("two updates, summary arriving only after the completion: the generic text, then the combined sentence once", () => {
+    expect(
+      simulate([
+        { done: ALL, status: "running", counts: null, grounding: null },
+        { done: ALL, status: "completed", counts: null, grounding: null },
+        { done: ALL, status: "completed", counts: COUNTS, grounding: GROUNDED },
+        { done: ALL, status: "completed", counts: COUNTS, grounding: GROUNDED },
+      ]),
+    ).toEqual([
+      "Studiemateriellet er klart.",
+      "Ferdig! Du har 30 kort og 12 spørsmål klare. 3 ikke verifisert.",
+    ]);
+  });
+
+  it("two updates with zero unverified: one message without the unverified part", () => {
+    expect(
+      simulate([
+        { done: ALL, status: "running", counts: COUNTS, grounding: { unverified: 0 } },
+        { done: ALL, status: "completed", counts: COUNTS, grounding: { unverified: 0 } },
+      ]),
+    ).toEqual(["Ferdig! Du har 30 kort og 12 spørsmål klare."]);
+  });
+
+  it("grounding done, then the job fails: only the failure is announced", () => {
+    const grounded = stepStates(job("running", ALL, { planned_steps: ALL }), NOW);
+    const failed = stepStates(
+      job("failed", ALL, { planned_steps: ALL, failure_reason: REASON_TIME_BUDGET }),
+      NOW,
+    );
+    expect(announcementFor(grounded, failed)).toBe(`Genereringen feilet: ${REASON_TIME_BUDGET}`);
+    // Earlier steps are still announced as before.
+    const pre = stepStates(job("running", ["summaries"], { planned_steps: ALL }), NOW);
+    const next = stepStates(job("running", ["summaries", "key_concepts"], { planned_steps: ALL }), NOW);
+    expect(announcementFor(pre, next)).toBe("Nøkkelbegreper er ferdig.");
+  });
+
+  it("completionFollowUp: the combined sentence follows the generic text once", () => {
+    const sentence = completionText(ALL, COUNTS, GROUNDED);
+    expect(
+      completionFollowUp("Studiemateriellet er klart.", "completed", ALL, COUNTS, GROUNDED),
+    ).toBe(sentence);
+    // After the counts alone were announced, the count sentence follows once.
+    expect(
+      completionFollowUp(completionText(ALL, COUNTS), "completed", ALL, COUNTS, GROUNDED),
+    ).toBe(sentence);
+    expect(completionFollowUp(sentence, "completed", ALL, COUNTS, GROUNDED)).toBeNull();
+    // Only the unverified count known.
+    expect(completionFollowUp("Studiemateriellet er klart.", "completed", ALL, null, GROUNDED)).toBe(
+      "Studiemateriellet er klart. 3 ikke verifisert.",
+    );
+    // A page that loaded with the job completed, or nothing known: nothing.
+    expect(completionFollowUp(null, "completed", ALL, COUNTS, GROUNDED)).toBeNull();
+    expect(completionFollowUp("Studiemateriellet er klart.", "completed", ALL, null, null)).toBeNull();
+    expect(completionFollowUp("Studiemateriellet er klart.", "running", ALL, COUNTS, GROUNDED)).toBeNull();
+  });
+
+  it("refreshAfter: once when grounding enters steps_done, once when the job ends", () => {
+    const view = (status: string, done: string[]) =>
+      stepStates(job(status, done, { planned_steps: ALL }), NOW);
+    const running = view("running", PRE);
+    const grounded = view("running", ALL);
+    const completed = view("completed", ALL);
+    expect(groundingJustDone(running, grounded)).toBe(true);
+    expect(groundingJustDone(grounded, grounded)).toBe(false);
+    expect(refreshAfter(running, grounded)).toBe("grounding");
+    expect(refreshAfter(grounded, grounded)).toBeNull();
+    expect(refreshAfter(grounded, completed)).toBe("end");
+    // Both in one change: one refresh.
+    expect(refreshAfter(running, completed)).toBe("end");
+    // A step before grounding: no refresh.
+    expect(refreshAfter(view("running", ["summaries"]), view("running", ["summaries", "key_concepts"]))).toBeNull();
+    // Pre-2.5 jobs: unchanged (refresh only on end).
+    const old = (status: string, done: string[]) =>
+      stepStates(job(status, done, { planned_steps: PRE }), NOW);
+    expect(refreshAfter(old("running", ["summaries"]), old("running", PRE))).toBeNull();
+    expect(refreshAfter(old("running", PRE), old("completed", PRE))).toBe("end");
   });
 });
 

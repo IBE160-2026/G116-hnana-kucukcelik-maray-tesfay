@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   },
 }));
 
-const { runJob, FUNCTION_BUDGET_MS, MIN_TIME_FOR_STEP_MS } = await import(
+const { runJob, FUNCTION_BUDGET_MS, MIN_TIME_FOR_STEP_MS, MIN_TIME_FOR_GROUNDING_MS } = await import(
   "@/features/generation/runner"
 );
 const messages = await import("@/features/generation/messages");
@@ -62,8 +62,23 @@ type Answers = {
   rpcError?: unknown;
   finishError?: unknown;
   pages?: { page_number: number; text: string }[];
-  document?: { page_count: number | null } | null;
+  document?: { page_count: number | null; detected_language?: string | null } | null;
+  /** Story 2.5: the pending rows grounding reads, per material table. */
+  material?: Record<string, Record<string, unknown>[]>;
+  /** Story 2.5: an error for the grounding read / update of a table. */
+  materialReadError?: { table: string; error: unknown };
+  materialUpdateError?: { table: string; error: unknown };
+  /** Story 2.5: the job row re-read once grounding has started. */
+  groundingCurrent?: { status: string; steps_done: string[] } | null;
+  /** Story 2.5: ids whose conditional update matches no row (edited meanwhile). */
+  editedMeanwhile?: string[];
+  /** Story 2.5: rows matched by grounding's steps_done append (default: the job). */
+  markDone?: { id: string }[];
+  /** Story 2.5 review: an error for the documents read. */
+  documentError?: unknown;
 };
+
+const MATERIAL_TABLES = ["summary_points", "key_concepts", "flashcards", "questions"];
 
 function respond(answers: Answers = {}) {
   const a = {
@@ -93,14 +108,33 @@ function respond(answers: Answers = {}) {
   };
   let finishes = 0;
   let jobReads = 0;
+  let grounding = false;
   return (call: GenCall): GenResponse => {
     if (call.op === "rpc") return { error: a.rpcError };
+    if (MATERIAL_TABLES.includes(call.table)) {
+      grounding = true;
+      if (call.op === "select") {
+        if (a.materialReadError?.table === call.table) return { error: a.materialReadError.error };
+        return { data: a.material?.[call.table] ?? [] };
+      }
+      if (a.materialUpdateError?.table === call.table) return { error: a.materialUpdateError.error };
+      // The conditional update matches the ids it was given, except rows
+      // a student edited meanwhile.
+      const ids = (call.filters.find(([m, c]) => m === "in" && c === "id")?.[2] ?? []) as string[];
+      const edited = answers.editedMeanwhile ?? [];
+      return { data: ids.filter((id) => !edited.includes(id)).map((id) => ({ id })) };
+    }
     if (call.table === "generation_jobs" && call.op === "select") {
       jobReads += 1;
-      return { data: jobReads === 1 ? a.job : a.current };
+      if (jobReads === 1) return { data: a.job };
+      if (grounding && answers.groundingCurrent !== undefined) {
+        return { data: answers.groundingCurrent };
+      }
+      return { data: a.current };
     }
     if (call.table === "generation_jobs" && call.op === "update") {
-      const values = call.values as { status?: string };
+      const values = call.values as { status?: string; steps_done?: string[] };
+      if (values.steps_done !== undefined && a.markDone !== undefined) return { data: a.markDone };
       if (values.status === "running") return { data: a.started };
       if (values.status === undefined) return { data: a.beat };
       finishes += 1;
@@ -108,7 +142,9 @@ function respond(answers: Answers = {}) {
       return { data: [{ id: JOB }] };
     }
     if (call.table === "document_pages") return { data: a.pages };
-    if (call.table === "documents") return { data: a.document };
+    if (call.table === "documents") {
+      return a.documentError ? { error: a.documentError } : { data: a.document };
+    }
     return { data: null };
   };
 }
@@ -640,7 +676,7 @@ describe("runJob: planned steps (Story 2.3)", () => {
     });
   });
 
-  it("a planned step this code cannot run (grounding) → failed (error), nothing written for it", async () => {
+  it("Story 2.5: grounding is now a step this code runs ({summaries, grounding} completes)", async () => {
     const { promise, log } = setup({
       job: {
         id: JOB,
@@ -654,11 +690,8 @@ describe("runJob: planned steps (Story 2.3)", () => {
     });
     await promise;
     expect(rpcKinds(log)).toEqual(["summaries"]);
-    expect(updates(log).at(-1)).toMatchObject({
-      status: "failed",
-      failure_reason: messages.REASON_GENERIC,
-      failure_code: "error",
-    });
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed", failure_code: null });
+    expect(logged().some((l) => JSON.parse(l).event === "job_step_unsupported")).toBe(false);
   });
 
   it("no known planned step → failed (error), never started", async () => {
@@ -858,28 +891,418 @@ describe("runJob: budget-shortened timeout (Story 2.3 review)", () => {
     });
   });
 
-  it("a planned step with no runner logs job_step_unsupported with ids and the step", async () => {
-    const { promise } = setup({
-      job: {
-        id: JOB,
-        user_id: USER,
-        document_id: DOCUMENT,
-        status: "queued",
-        detail_level: "standard",
-        output_language: "nb",
-        planned_steps: ["summaries", "grounding"],
+});
+
+describe("runJob: grounding step (Story 2.5)", () => {
+  const FIVE_JOB = {
+    id: JOB,
+    user_id: USER,
+    document_id: DOCUMENT,
+    status: "queued",
+    detail_level: "standard",
+    output_language: "nb",
+    planned_steps: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
+  };
+  const PAGES_TEXT = [
+    { page_number: 1, text: "Normaliseringen deler opp tabeller for å fjerne redundans." },
+    { page_number: 2, text: "En primærnøkkel identifiserer hver rad i tabellen." },
+  ];
+  const UNVERIFIED_2 = "Innholdet samsvarer ikke tydelig med teksten på side 2.";
+  const MATERIAL = {
+    summary_points: [
+      { id: "s1", text: "Normalisering deler opp tabeller.", source_pages: [1] },
+      { id: "s2", text: "Kvantefysikk og sorte hull.", source_pages: [2] },
+    ],
+    key_concepts: [
+      { id: "k1", term: "Primærnøkkel", definition: "Identifiserer en rad.", source_pages: [2] },
+    ],
+    flashcards: [
+      { id: "f1", front: "Hva fjerner normalisering?", back: "Redundans.", source_pages: [1] },
+      { id: "f2", front: "Hva er fotosyntese?", back: "Planter lager sukker.", source_pages: [2] },
+    ],
+    questions: [{ id: "q1", question: "Hva identifiserer en primærnøkkel?", source_pages: [2] }],
+  };
+
+  const isMaterial = (c: GenCall) => MATERIAL_TABLES.includes(c.table);
+  const isStepsDone = (c: GenCall) =>
+    c.table === "generation_jobs" &&
+    c.op === "update" &&
+    (c.values as Record<string, unknown>).steps_done !== undefined;
+  const entries = () => logged().map((l) => JSON.parse(l) as Record<string, unknown>);
+
+  function setupFive(answers: Answers = {}, elapsedMs: number | ((log: GenCall[]) => number) = 0) {
+    return setupThree(
+      {
+        job: FIVE_JOB,
+        pages: PAGES_TEXT,
+        document: { page_count: 2, detected_language: "nb" },
+        material: MATERIAL,
+        ...answers,
       },
+      {},
+      elapsedMs,
+    );
+  }
+
+  it("runs last, after the four Claude steps: no Claude call, verdicts written in batches, steps_done appended, completed", async () => {
+    const { promise, log, gen, genConcepts, genCards, genQuiz } = setupFive();
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries", "key_concepts", "flashcards", "quiz"]);
+    // One call per Claude step; grounding adds none.
+    for (const fn of [gen, genConcepts, genCards, genQuiz]) expect(fn).toHaveBeenCalledTimes(1);
+    const firstMaterial = log.findIndex(isMaterial);
+    expect(firstMaterial).toBeGreaterThan(log.findLastIndex((c) => c.op === "rpc"));
+
+    // Reads: only the job's pending, unedited rows, never the answer columns.
+    const reads = log.filter((c) => isMaterial(c) && c.op === "select");
+    expect(reads.map((c) => c.table)).toEqual(MATERIAL_TABLES);
+    for (const read of reads) {
+      expect(read.filters).toEqual([
+        ["eq", "generation_job_id", JOB],
+        ["eq", "user_id", USER],
+        ["eq", "verification_status", "pending"],
+        ["eq", "edited_by_user", false],
+      ]);
+    }
+    expect(reads[3].columns).toBe("id, question, source_pages");
+    for (const read of reads) {
+      expect(read.columns).not.toMatch(/correct_option|explanation|model_answer|\*/);
+    }
+
+    // Writes: one update per verdict group, each conditional on pending + not edited.
+    const writes = log.filter((c) => isMaterial(c) && c.op === "update");
+    const summary = (c: GenCall) => [
+      c.table,
+      c.values,
+      c.filters.find(([m]) => m === "in")?.[2],
+    ];
+    expect(writes.map(summary)).toEqual([
+      ["summary_points", { verification_status: "verified", unverified_reason: null }, ["s1"]],
+      ["summary_points", { verification_status: "unverified", unverified_reason: UNVERIFIED_2 }, ["s2"]],
+      ["key_concepts", { verification_status: "verified", unverified_reason: null }, ["k1"]],
+      ["flashcards", { verification_status: "verified", unverified_reason: null }, ["f1"]],
+      ["flashcards", { verification_status: "unverified", unverified_reason: UNVERIFIED_2 }, ["f2"]],
+      ["questions", { verification_status: "verified", unverified_reason: null }, ["q1"]],
+    ]);
+    for (const write of writes) {
+      expect(write.filters).toEqual(
+        expect.arrayContaining([
+          ["eq", "generation_job_id", JOB],
+          ["eq", "user_id", USER],
+          ["eq", "verification_status", "pending"],
+          ["eq", "edited_by_user", false],
+        ]),
+      );
+    }
+
+    // Its own steps_done append, only on a running job, then completed.
+    const append = log.filter(isStepsDone);
+    expect(append).toHaveLength(1);
+    expect(append[0].values).toEqual({ steps_done: ["grounding"] });
+    expect(append[0].filters).toEqual([
+      ["eq", "id", JOB],
+      ["eq", "status", "running"],
+    ]);
+    expect(log.indexOf(append[0])).toBeGreaterThan(log.indexOf(writes.at(-1)!));
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed", failure_code: null });
+
+    // The flagged share: ids and counts only.
+    expect(entries().find((e) => e.event === "grounding_flagged_share")).toEqual({
+      event: "grounding_flagged_share",
+      userId: USER,
+      documentId: DOCUMENT,
+      jobId: JOB,
+      total: 6,
+      flagged: 2,
+      share: 0.333,
+    });
+    expect(logged().join("\n")).not.toMatch(/Normalisering|Kvantefysikk|primærnøkkel|Innholdet/i);
+  });
+
+  it("keeps the steps already done: appends grounding to them", async () => {
+    const done = ["summaries", "key_concepts", "flashcards", "quiz"];
+    const { promise, log, gen } = setupFive({ current: { status: "running", steps_done: done } });
+    await promise;
+    expect(gen).not.toHaveBeenCalled();
+    expect(log.filter(isStepsDone)[0].values).toEqual({ steps_done: [...done, "grounding"] });
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("language gate: Output Language ≠ the Document's language → no material read or write, still done", async () => {
+    const { promise, log } = setupFive({
+      job: { ...FIVE_JOB, output_language: "en" },
+      document: { page_count: 2, detected_language: "nb" },
     });
     await promise;
-    const entry = logged()
-      .map((l) => JSON.parse(l) as Record<string, unknown>)
-      .find((e) => e.event === "job_step_unsupported");
-    expect(entry).toEqual({
-      event: "job_step_unsupported",
+    expect(log.some(isMaterial)).toBe(false);
+    expect(log.filter(isStepsDone)).toHaveLength(1);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+    expect(entries().some((e) => e.event === "grounding_flagged_share")).toBe(false);
+  });
+
+  it("language gate: a null detected_language counts as nb (grounded for an nb job, skipped for en)", async () => {
+    const nb = setupFive({ document: { page_count: 2, detected_language: null } });
+    await nb.promise;
+    expect(nb.log.some(isMaterial)).toBe(true);
+
+    const en = setupFive({
+      job: { ...FIVE_JOB, output_language: "en" },
+      document: { page_count: 2, detected_language: null },
+    });
+    await en.promise;
+    expect(en.log.some(isMaterial)).toBe(false);
+  });
+
+  it("English job on an English Document: grounded, reasons in English", async () => {
+    const { promise, log } = setupFive({
+      job: { ...FIVE_JOB, output_language: "en" },
+      document: { page_count: 2, detected_language: "en" },
+      pages: [
+        { page_number: 1, text: "Normalisation splits tables." },
+        { page_number: 2, text: "A primary key identifies a row." },
+      ],
+      material: { summary_points: [{ id: "s1", text: "Photosynthesis in plants.", source_pages: [1, 2] }] },
+    });
+    await promise;
+    const write = log.find((c) => isMaterial(c) && c.op === "update");
+    expect(write?.values).toEqual({
+      verification_status: "unverified",
+      unverified_reason: "The content does not clearly match the text on pages 1 and 2.",
+    });
+  });
+
+  it("no pending rows (all edited or already graded): nothing written, still done", async () => {
+    const { promise, log } = setupFive({ material: {} });
+    await promise;
+    expect(log.some((c) => isMaterial(c) && c.op === "update")).toBe(false);
+    expect(log.filter(isStepsDone)).toHaveLength(1);
+    expect(entries().find((e) => e.event === "grounding_flagged_share")).toMatchObject({
+      total: 0,
+      flagged: 0,
+      share: 0,
+    });
+  });
+
+  it("a row edited between read and write is not counted (the conditional update matched none)", async () => {
+    const { promise, log } = setupFive({
+      material: { flashcards: MATERIAL.flashcards },
+      // f2 was edited after the read: its conditional update matches no row.
+      editedMeanwhile: ["f2"],
+    });
+    await promise;
+    // f2's update was still sent with the pending/not-edited conditions.
+    const f2 = log.find(
+      (c) => c.op === "update" && c.table === "flashcards" && JSON.stringify(c.filters).includes("f2"),
+    );
+    expect(f2?.filters).toContainEqual(["eq", "edited_by_user", false]);
+    expect(entries().find((e) => e.event === "grounding_flagged_share")).toMatchObject({
+      total: 1,
+      flagged: 0,
+    });
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("already in steps_done (a resumed job): grounding is skipped by the loop", async () => {
+    const { promise, log } = setupFive({
+      current: { status: "running", steps_done: [...FIVE_JOB.planned_steps] },
+    });
+    await promise;
+    expect(log.some(isMaterial)).toBe(false);
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("a read error → failed with the save reason (error)", async () => {
+    const { promise, log } = setupFive({
+      materialReadError: { table: "flashcards", error: { code: "XX000" } },
+    });
+    await promise;
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_SAVE_FAILED,
+      failure_code: "error",
+    });
+  });
+
+  it("an update error → failed with the save reason (error), steps_done not appended", async () => {
+    const { promise, log } = setupFive({
+      materialUpdateError: { table: "summary_points", error: { code: "XX000" } },
+    });
+    await promise;
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_SAVE_FAILED,
+      failure_code: "error",
+    });
+    expect(entries().find((e) => e.event === "job_save_failed")).toEqual({
+      event: "job_save_failed",
       userId: USER,
       documentId: DOCUMENT,
       jobId: JOB,
       step: "grounding",
     });
+  });
+
+  it("the job stopped running meanwhile (marked stale) → no append, left alone", async () => {
+    const { promise, log } = setupFive({ groundingCurrent: { status: "failed", steps_done: [] } });
+    await promise;
+    expect(log.some(isStepsDone)).toBe(false);
+    // Only queued → running; no final write.
+    expect(updates(log)).toEqual([expect.objectContaining({ status: "running" })]);
+  });
+
+  it("its own time guard: runs with < 90 s but >= 5 s left; fails time_budget with < 5 s", async () => {
+    expect(MIN_TIME_FOR_GROUNDING_MS).toBe(5_000);
+    const done = ["summaries", "key_concepts", "flashcards", "quiz"];
+    const enough = setupFive(
+      { current: { status: "running", steps_done: done } },
+      FUNCTION_BUDGET_MS - MIN_TIME_FOR_GROUNDING_MS,
+    );
+    await enough.promise;
+    expect(enough.log.some(isMaterial)).toBe(true);
+    expect(updates(enough.log).at(-1)).toMatchObject({ status: "completed" });
+
+    const short = setupFive(
+      { current: { status: "running", steps_done: done } },
+      FUNCTION_BUDGET_MS - 4_999,
+    );
+    await short.promise;
+    expect(short.log.some(isMaterial)).toBe(false);
+    expect(updates(short.log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: "tidsgrense – prøv igjen",
+      failure_code: "time_budget",
+    });
+  });
+
+  it("a pre-2.5 job (no grounding planned) never touches the verification columns", async () => {
+    const { promise, log } = setupThree({ material: MATERIAL });
+    await promise;
+    expect(log.some(isMaterial)).toBe(false);
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  // ---- Review pass 1 (V1, V9) ----------------------------------------------
+
+  const CLAUDE_DONE = ["summaries", "key_concepts", "flashcards", "quiz"];
+
+  it("batches: one update per verdict group with all its ids; more than 100 ids are split into chunks of 100", async () => {
+    const verified = Array.from({ length: 101 }, (_, i) => ({
+      id: `p${i}`,
+      text: "Normalisering deler opp tabeller.",
+      source_pages: [1],
+    }));
+    const { promise, log } = setupFive({
+      current: { status: "running", steps_done: CLAUDE_DONE },
+      material: {
+        summary_points: [
+          ...verified,
+          { id: "u1", text: "Kvantefysikk og sorte hull.", source_pages: [2] },
+          { id: "u2", text: "Kvantefysikk og sorte hull.", source_pages: [2] },
+          { id: "u3", text: "Kvantefysikk og sorte hull.", source_pages: [1, 2] },
+          { id: "u4", text: "Kvantefysikk og sorte hull.", source_pages: [1, 2] },
+        ],
+      },
+    });
+    await promise;
+    const writes = log.filter((c) => isMaterial(c) && c.op === "update");
+    expect(
+      writes.map((c) => [
+        (c.values as { unverified_reason: string | null }).unverified_reason,
+        c.filters.find(([m]) => m === "in")?.[2],
+      ]),
+    ).toEqual([
+      [null, verified.slice(0, 100).map((row) => row.id)],
+      [null, ["p100"]],
+      [UNVERIFIED_2, ["u1", "u2"]],
+      ["Innholdet samsvarer ikke tydelig med teksten på sidene 1 og 2.", ["u3", "u4"]],
+    ]);
+    expect(entries().find((e) => e.event === "grounding_flagged_share")).toMatchObject({
+      total: 105,
+      flagged: 4,
+    });
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("a Document read error at the grounding step → failed with the save reason (error)", async () => {
+    const { promise, log } = setupFive({
+      current: { status: "running", steps_done: CLAUDE_DONE },
+      documentError: { code: "XX000" },
+    });
+    await promise;
+    expect(log.some(isMaterial)).toBe(false);
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_SAVE_FAILED,
+      failure_code: "error",
+    });
+    expect(entries().find((e) => e.event === "job_save_failed")).toEqual({
+      event: "job_save_failed",
+      userId: USER,
+      documentId: DOCUMENT,
+      jobId: JOB,
+      step: "grounding",
+    });
+  });
+
+  it("the Document was deleted before grounding → cancelled: no material, no append, no final write", async () => {
+    const { promise, log } = setupFive({
+      current: { status: "running", steps_done: CLAUDE_DONE },
+      document: null,
+    });
+    await promise;
+    expect(log.some(isMaterial)).toBe(false);
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log)).toEqual([expect.objectContaining({ status: "running" })]);
+    expect(entries().some((e) => e.event === "job_cancelled")).toBe(true);
+  });
+
+  it("the steps_done append matches no running row → cancelled, no final write", async () => {
+    const { promise, log } = setupFive({
+      current: { status: "running", steps_done: CLAUDE_DONE },
+      markDone: [],
+    });
+    await promise;
+    expect(log.filter(isStepsDone)).toHaveLength(1);
+    expect(updates(log)).toEqual([expect.objectContaining({ status: "running" })]);
+    expect(entries().some((e) => e.event === "job_cancelled")).toBe(true);
+    expect(entries().some((e) => e.event === "grounding_flagged_share")).toBe(false);
+  });
+
+  it("a partial failure, then the retry: grounding resumes and re-grades only rows still pending", async () => {
+    // Attempt 1: summary points and key concepts are written, the flashcard update fails.
+    const first = setupFive({
+      current: { status: "running", steps_done: CLAUDE_DONE },
+      materialUpdateError: { table: "flashcards", error: { code: "XX000" } },
+    });
+    await first.promise;
+    expect(
+      first.log.filter((c) => isMaterial(c) && c.op === "update").map((c) => c.table),
+      // Both flashcard groups are sent together (B3); the kind fails, questions never start.
+    ).toEqual(["summary_points", "summary_points", "key_concepts", "flashcards", "flashcards"]);
+    expect(first.log.some(isStepsDone)).toBe(false);
+    expect(updates(first.log).at(-1)).toMatchObject({ status: "failed", failure_code: "error" });
+
+    // Attempt 2 (the retry): the database now returns only the rows still
+    // pending, i.e. the flashcards and the question.
+    vi.mocked(console.info).mockClear();
+    const second = setupFive({
+      current: { status: "running", steps_done: CLAUDE_DONE },
+      material: { flashcards: MATERIAL.flashcards, questions: MATERIAL.questions },
+    });
+    await second.promise;
+    for (const read of second.log.filter((c) => isMaterial(c) && c.op === "select")) {
+      expect(read.filters).toContainEqual(["eq", "verification_status", "pending"]);
+    }
+    const written = second.log
+      .filter((c) => isMaterial(c) && c.op === "update")
+      .flatMap((c) => c.filters.find(([m]) => m === "in")?.[2] as string[]);
+    expect(written).toEqual(["f1", "f2", "q1"]);
+    expect(second.log.filter(isStepsDone)).toHaveLength(1);
+    expect(updates(second.log).at(-1)).toMatchObject({ status: "completed" });
   });
 });

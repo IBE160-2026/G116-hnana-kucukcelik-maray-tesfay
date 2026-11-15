@@ -26,6 +26,10 @@ export const MESSAGE_COMPLETED = "Studiemateriellet er klart.";
 export function messageCompletedWithCounts(flashcards: number, questions: number): string {
   return `Ferdig! Du har ${flashcards} kort og ${questions} spørsmål klare.`;
 }
+// Appended to the completion text once grounding ran (Story 2.5).
+export function messageUnverifiedCount(unverified: number): string {
+  return `${unverified} ikke verifisert.`;
+}
 export const MESSAGE_REALTIME_DOWN =
   "Vi får ikke oppdatert fremdriften automatisk. Last siden på nytt.";
 

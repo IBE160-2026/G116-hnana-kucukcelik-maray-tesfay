@@ -1,11 +1,13 @@
+import { canGround } from "@/lib/ai/grounding";
+import { isStaleJob } from "./cap";
 import type { GenerationClient } from "./start";
-import type { MaterialCounts } from "./steps";
+import type { GroundingSummary, MaterialCounts } from "./steps";
 
 // Reads for the Document page and the material pages. They take the
 // caller's user-session client, so RLS limits them to the caller's own
 // rows. Never pass the admin client here. They throw on a database error;
-// pages let the error boundary handle it (except getMaterialCounts, which
-// logs and returns null).
+// pages let the error boundary handle it (except getMaterialCounts and
+// getGroundingSummary, which log and return null).
 
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -25,6 +27,26 @@ export type GenerationJob = {
 /** The Output Language of the job that wrote an item. */
 export type ContentLanguage = "nb" | "en";
 
+/** An item's verification_status (AD-8). */
+export type VerificationStatus = "pending" | "verified" | "unverified";
+
+/**
+ * The verification fields of one item (Story 2.5). `jobEnded` comes from
+ * the job that wrote it (completed, failed or stale), not from the item.
+ */
+export type VerificationView = {
+  verificationStatus: VerificationStatus;
+  unverifiedReason: string | null;
+  editedByUser: boolean;
+  jobEnded: boolean;
+};
+
+export type SummaryPointView = VerificationView & {
+  id: string;
+  text: string;
+  sourcePages: number[];
+};
+
 export type SummarySectionView = {
   index: number;
   title: string;
@@ -32,10 +54,10 @@ export type SummarySectionView = {
   lastPage: number;
   /** The Output Language of the job that wrote the points. */
   lang: ContentLanguage;
-  points: { id: string; text: string; sourcePages: number[] }[];
+  points: SummaryPointView[];
 };
 
-export type KeyConceptView = {
+export type KeyConceptView = VerificationView & {
   id: string;
   term: string;
   definition: string;
@@ -43,13 +65,36 @@ export type KeyConceptView = {
   lang: ContentLanguage;
 };
 
-export type FlashcardView = {
+export type FlashcardView = VerificationView & {
   id: string;
   front: string;
   back: string;
   sourcePages: number[];
   lang: ContentLanguage;
 };
+
+function toVerificationStatus(value: string): VerificationStatus {
+  return value === "verified" || value === "unverified" ? value : "pending";
+}
+
+/** The verification fields of a row, with its job's ended flag. */
+function verificationOf(
+  row: {
+    generation_job_id: string;
+    verification_status: string;
+    unverified_reason: string | null;
+    edited_by_user: boolean;
+  },
+  jobs: Map<string, JobInfo>,
+): VerificationView {
+  return {
+    verificationStatus: toVerificationStatus(row.verification_status),
+    unverifiedReason: row.unverified_reason,
+    editedByUser: row.edited_by_user,
+    // A job that is not found (cannot happen: same owner) counts as ended.
+    jobEnded: jobs.get(row.generation_job_id)?.ended ?? true,
+  };
+}
 
 const JOB_STATUSES = ["queued", "running", "completed", "failed"] as const;
 
@@ -81,27 +126,37 @@ export async function getLatestJob(
   return { ...data, status: toJobStatus(data.status) };
 }
 
+/** What the item lists need from the job that wrote an item. */
+type JobInfo = { lang: ContentLanguage; ended: boolean };
+
 /**
- * The Output Language of each job that wrote the items, not the Document's
- * current settings.
+ * The Output Language of each job that wrote the items (not the Document's
+ * current settings) and whether the job has ended (completed, failed, or a
+ * queued/running job that is stale), for the badge state (Story 2.5). One
+ * read for all items.
  */
-async function jobLanguages(
+async function jobInfos(
   client: GenerationClient,
   jobIds: readonly string[],
   what: string,
-): Promise<Map<string, ContentLanguage>> {
-  const languages = new Map<string, ContentLanguage>();
+): Promise<Map<string, JobInfo>> {
+  const infos = new Map<string, JobInfo>();
   const unique = [...new Set(jobIds)];
-  if (unique.length === 0) return languages;
+  if (unique.length === 0) return infos;
   const jobs = await client
     .from("generation_jobs")
-    .select("id, output_language")
+    .select("id, output_language, status, heartbeat_at")
     .in("id", unique);
   if (jobs.error) throw new Error(`${what} failed: ${jobs.error.code}`);
+  const now = new Date();
   for (const job of jobs.data ?? []) {
-    languages.set(job.id, job.output_language === "en" ? "en" : "nb");
+    infos.set(job.id, {
+      lang: job.output_language === "en" ? "en" : "nb",
+      ended:
+        (job.status !== "queued" && job.status !== "running") || isStaleJob(job, now),
+    });
   }
-  return languages;
+  return infos;
 }
 
 /** The Document's summary points grouped by Section, in Document order. */
@@ -112,7 +167,7 @@ export async function listSummarySections(
   const { data, error } = await client
     .from("summary_points")
     .select(
-      "id, generation_job_id, section_index, section_title, section_first_page, section_last_page, point_index, text, source_pages",
+      "id, generation_job_id, section_index, section_title, section_first_page, section_last_page, point_index, text, source_pages, verification_status, unverified_reason, edited_by_user",
     )
     .eq("document_id", documentId)
     .order("section_index")
@@ -120,7 +175,7 @@ export async function listSummarySections(
   if (error) throw new Error(`listSummarySections failed: ${error.code}`);
 
   const rows = data ?? [];
-  const languages = await jobLanguages(
+  const jobs = await jobInfos(
     client,
     rows.map((row) => row.generation_job_id),
     "listSummarySections",
@@ -135,12 +190,17 @@ export async function listSummarySections(
         title: row.section_title,
         firstPage: row.section_first_page,
         lastPage: row.section_last_page,
-        lang: languages.get(row.generation_job_id) ?? "nb",
+        lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
         points: [],
       };
       sections.push(section);
     }
-    section.points.push({ id: row.id, text: row.text, sourcePages: row.source_pages });
+    section.points.push({
+      id: row.id,
+      text: row.text,
+      sourcePages: row.source_pages,
+      ...verificationOf(row, jobs),
+    });
   }
   return sections;
 }
@@ -224,12 +284,14 @@ export async function listKeyConcepts(
 ): Promise<KeyConceptView[]> {
   const { data, error } = await client
     .from("key_concepts")
-    .select("id, generation_job_id, position, term, definition, source_pages")
+    .select(
+      "id, generation_job_id, position, term, definition, source_pages, verification_status, unverified_reason, edited_by_user",
+    )
     .eq("document_id", documentId)
     .order("position");
   if (error) throw new Error(`listKeyConcepts failed: ${error.code}`);
   const rows = data ?? [];
-  const languages = await jobLanguages(
+  const jobs = await jobInfos(
     client,
     rows.map((row) => row.generation_job_id),
     "listKeyConcepts",
@@ -239,7 +301,8 @@ export async function listKeyConcepts(
     term: row.term,
     definition: row.definition,
     sourcePages: row.source_pages,
-    lang: languages.get(row.generation_job_id) ?? "nb",
+    lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
+    ...verificationOf(row, jobs),
   }));
 }
 
@@ -250,12 +313,14 @@ export async function listFlashcards(
 ): Promise<FlashcardView[]> {
   const { data, error } = await client
     .from("flashcards")
-    .select("id, generation_job_id, position, front, back, source_pages")
+    .select(
+      "id, generation_job_id, position, front, back, source_pages, verification_status, unverified_reason, edited_by_user",
+    )
     .eq("document_id", documentId)
     .order("position");
   if (error) throw new Error(`listFlashcards failed: ${error.code}`);
   const rows = data ?? [];
-  const languages = await jobLanguages(
+  const jobs = await jobInfos(
     client,
     rows.map((row) => row.generation_job_id),
     "listFlashcards",
@@ -265,6 +330,66 @@ export async function listFlashcards(
     front: row.front,
     back: row.back,
     sourcePages: row.source_pages,
-    lang: languages.get(row.generation_job_id) ?? "nb",
+    lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
+    ...verificationOf(row, jobs),
   }));
+}
+
+/** The four material tables, for the unverified count (Story 2.5). */
+const GROUNDED_TABLES = ["summary_points", "key_concepts", "flashcards", "questions"] as const;
+
+/**
+ * How many of one job's items grounding marked unverified, across the four
+ * material tables (Story 2.5), for the combined completion sentence. Head
+ * counts only, filtered on the job; for questions only the id column is
+ * named (the answer columns are not selectable). null when the language
+ * gate skipped grounding for this job (its Output Language differs from the
+ * Document's detected language, decision 4), and, like getMaterialCounts,
+ * null after logging the ids on a database error (never throws).
+ */
+export async function getGroundingSummary(
+  client: GenerationClient,
+  ids: { documentId: string; jobId: string; userId?: string },
+): Promise<GroundingSummary | null> {
+  const failed = () => {
+    console.info(
+      JSON.stringify({
+        event: "grounding_summary_failed",
+        userId: ids.userId ?? null,
+        documentId: ids.documentId,
+        jobId: ids.jobId,
+      }),
+    );
+    return null;
+  };
+  const [job, document] = await Promise.all([
+    client
+      .from("generation_jobs")
+      .select("output_language")
+      .eq("id", ids.jobId)
+      .eq("document_id", ids.documentId)
+      .maybeSingle(),
+    client
+      .from("documents")
+      .select("detected_language")
+      .eq("id", ids.documentId)
+      .maybeSingle(),
+  ]);
+  if (job.error || document.error || !job.data || !document.data) return failed();
+  if (!canGround(job.data.output_language, document.data.detected_language)) return null;
+
+  const counts = await Promise.all(
+    GROUNDED_TABLES.map((table) =>
+      client
+        .from(table)
+        .select("id", { count: "exact", head: true })
+        .eq("document_id", ids.documentId)
+        .eq("generation_job_id", ids.jobId)
+        .eq("verification_status", "unverified"),
+    ),
+  );
+  if (counts.some((result) => result.error)) return failed();
+  return {
+    unverified: counts.reduce((sum, result) => sum + (result.count ?? 0), 0),
+  };
 }

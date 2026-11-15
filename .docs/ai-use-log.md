@@ -234,3 +234,26 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - `tsc`, `npm run lint` and `npm run build` pass; `npx vitest run` from PowerShell passes all 563 tests (29 files) on dev. No real Claude calls. The browser checks and the five timed runs for NFR1/NFR10 are still to do.
+
+---
+
+## 2026-11-15 — Story 2.5: Kvalitetssjekk og verifiseringsmerker
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Calibrated the grounding rule before the spec was frozen: ran the word-overlap check locally (read-only SELECTs, no Claude call) on the 108 items already on dev and reported the verified/unverified split at 0.5/0.6/0.7, with and without prefix stemming; question words were added to the stopword lists after four correct quiz questions were flagged only because of "hva".
+- Added `groundItems` in `lib/ai/grounding.ts`: a pure, synchronous word-overlap comparison (no database, no network, no Claude call) with normalisation, nb/en stopword lists, prefix stemming, the 0.5 rule and the reason text in the Output Language (only page numbers). Also the language gate (`canGround`: a null or Norwegian `detected_language` counts as `nb`).
+- `GENERATION_STEPS` now ends with `grounding`. The runner's new grounding step reads each kind's still-pending, unedited rows of the job (for questions only `id, question, source_pages`), writes the verdicts in batched updates that only match rows that are still pending and unedited, appends `grounding` to `steps_done` itself while the job is running, logs `grounding_flagged_share` (ids and counts only) and uses its own 5 s time guard instead of the 90 s one. A job whose Output Language differs from the Document's language skips grounding; its items stay pending.
+- New module `features/material`: the badge-state rule (decision 6: "Ikke sjekket" shows "Redigert før sjekken ble ferdig." only for an edited item), `VerificationBadge` and `UnverifiedReason` with the DESIGN.md tokens, used by the summary, key-concept and flashcard lists (summary points and key concepts got a bordered card per item). The Document page reads the job's unverified count and shows/announces one combined sentence, e.g. "Ferdig! Du har 30 kort og 12 spørsmål klare. 3 ikke verifisert.", and refreshes when `grounding` enters `steps_done`.
+- Wrote unit tests (`grounding.test.ts`, `badge-state.test.ts`, grounding in the runner and the step list) and extended the isolation test on dev (all four kinds grounded for a same-language job; a language-mismatched job's items stay pending; an edited row is never overwritten after a time-budget stop and "Prøv igjen"; B cannot read A's verification fields). No migration.
+
+**What I (the student) did**
+- Decided the six design decisions in the spec (grounding is not a Claude call, quiz grounding uses only the question text, live badge refresh only on the Document page, the language gate, prefix stemming, the "Ikke sjekket" rule) and approved the calibrated 0.5 threshold.
+
+**Problems the AI hit and how they were solved**
+- `tailwind.config.ts` did not scan `features/**`, so classes used only in feature components (such as the new badge colours and the amber left border) would not be generated; `features/**` was added to `content`.
+- Refreshing the Document page only once (at `grounding`) would have kept the settings form hidden after the job completed, because only the end refresh renders the ended job; the page therefore refreshes once at `grounding` and once at the job's end (one refresh when both arrive together).
+
+**Verification**
+- `tsc`, `npm run lint` and `npm run build` pass; `npx vitest run` from PowerShell passes all 620 tests (31 files) on dev. No real Claude calls. The browser checks are the student's.
