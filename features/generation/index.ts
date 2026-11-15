@@ -3,6 +3,7 @@
 
 export { retryGeneration, startGeneration } from "./actions";
 export {
+  getGroundingSummary,
   getLatestJob,
   getMaterialCounts,
   listFlashcards,
@@ -17,7 +18,10 @@ export type {
   GenerationJob,
   JobStatus,
   KeyConceptView,
+  SummaryPointView,
   SummarySectionView,
+  VerificationStatus,
+  VerificationView,
 } from "./queries";
 export { isStaleJob } from "./cap";
 export { formState } from "./form-state";
@@ -33,6 +37,7 @@ export {
 } from "./steps";
 export type {
   GenerationStep,
+  GroundingSummary,
   JobView,
   MaterialCounts,
   MaterialStep,

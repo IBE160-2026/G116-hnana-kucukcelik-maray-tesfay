@@ -13,6 +13,8 @@ export type GenCall = {
   /** [method, column, value] for eq / in / lt / gte. */
   filters: [string, string, unknown][];
   head?: boolean;
+  /** The columns passed to select(), if any. */
+  columns?: string;
 };
 
 export type GenResponse = { data?: unknown; error?: unknown; count?: number | null };
@@ -41,7 +43,8 @@ export function fakeGenerationClient(options: GenFakeOptions = {}) {
       if (!logged) log.push(call);
       logged = true;
     };
-    b.select = (_columns?: string, opts?: { head?: boolean }) => {
+    b.select = (columns?: string, opts?: { head?: boolean }) => {
+      if (columns !== undefined && call.columns === undefined) call.columns = columns;
       if (opts?.head) call.head = true;
       return b;
     };

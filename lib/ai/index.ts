@@ -18,6 +18,13 @@ export { flashcardRange, generateFlashcards } from "./flashcards";
 export type { FlashcardRow, FlashcardsInput, FlashcardsResult } from "./flashcards";
 export { generateQuiz, mcShareWithin, questionRange } from "./quiz";
 export type { QuestionRow, QuizInput, QuizResult } from "./quiz";
+export { canGround, groundItems, groundingLanguageOf } from "./grounding";
+export type {
+  GroundingItem,
+  GroundingLanguage,
+  GroundingPage,
+  GroundingVerdict,
+} from "./grounding";
 export type { AiFailureReason, AiOutcome } from "./errors";
 export {
   DETAIL_LEVELS,

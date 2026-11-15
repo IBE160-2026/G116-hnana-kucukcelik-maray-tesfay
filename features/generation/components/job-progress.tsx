@@ -23,10 +23,11 @@ import {
   effectiveNow,
   parseJobPayload,
   pickNewerRow,
-  shouldRefreshOnEnd,
+  refreshAfter,
   statusLineText,
   stepHref,
   stepStates,
+  type GroundingSummary,
   type JobRowForSteps,
   type MaterialCounts,
   type StepState,
@@ -43,7 +44,10 @@ import {
 // planned quiz shows "Ferdig! Du har N kort og M spørsmål klare." with the
 // counts the server read after completion (Story 2.4); until they arrive
 // (the refresh), the generic text is shown and announced, and the counts are
-// announced once they come. One
+// announced once they come. Story 2.5: the page is also refreshed once when
+// steps_done gains grounding (refreshAfter), and the completion sentence
+// gains "N ikke verifisert." once the server has read the job's unverified
+// count: still one combined sentence. One
 // polite live region, rendered while empty, announces finished steps and the
 // end of the job; there is no other live region for job state.
 
@@ -74,12 +78,15 @@ export function JobProgress({
   documentId,
   serverNow,
   counts = null,
+  grounding = null,
 }: {
   job: JobRow;
   documentId: string;
   serverNow: number;
   /** Flashcard and question counts, read by the server for a completed job. */
   counts?: MaterialCounts | null;
+  /** The job's unverified count, read by the server once grounding is done. */
+  grounding?: GroundingSummary | null;
 }) {
   const router = useRouter();
   const headingId = useId();
@@ -105,7 +112,7 @@ export function JobProgress({
 
   const view = stepStates(row, new Date(now));
   const previous = useRef(view);
-  const completion = completionText(row.planned_steps, counts);
+  const completion = completionText(row.planned_steps, counts, grounding);
   // The completion text announced when the job completed while this page
   // was open (null otherwise), so the counts can follow the refresh.
   const announcedCompletion = useRef<string | null>(null);
@@ -201,7 +208,7 @@ export function JobProgress({
     if (before.status !== "completed" && view.status === "completed") {
       announcedCompletion.current = completion;
     }
-    if (shouldRefreshOnEnd(before, view)) router.refresh();
+    if (refreshAfter(before, view)) router.refresh();
   }, [view, router, completion, announce]);
 
   // The counts arrive with the refresh after the job completed: announce
@@ -213,12 +220,13 @@ export function JobProgress({
       view.status,
       plannedSteps,
       counts,
+      grounding,
     );
     if (text) {
       announcedCompletion.current = text;
       announce(text);
     }
-  }, [plannedSteps, counts, view.status, announce]);
+  }, [plannedSteps, counts, grounding, view.status, announce]);
 
   const retry = async () => {
     if (busy.current) return;
@@ -247,7 +255,7 @@ export function JobProgress({
         Fremdrift
       </h2>
       <p className="font-medium">
-        {statusLineText(view.status, row.planned_steps, counts)}
+        {statusLineText(view.status, row.planned_steps, counts, grounding)}
       </p>
       <ul className="flex flex-col gap-1">
         {view.steps.map((step) => {
