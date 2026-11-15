@@ -2,7 +2,7 @@
 title: 'Story 2.4: Generere quiz'
 type: 'feature'
 created: '2026-11-15'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '8d7da48fcb8ddd6cee13051600f5e069f2e2e75d'
