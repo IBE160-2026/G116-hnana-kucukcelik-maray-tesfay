@@ -211,3 +211,26 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - `tsc`, `npm run lint` and `npm run build` pass; after the fix migration `npx vitest run` from PowerShell passes all 503 tests (28 files). No real Claude calls. The browser checks are the student's.
+
+---
+
+## 2026-11-15 — Story 2.4: Generere quiz
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Wrote the migration `20261115133737_quiz.sql` (new `questions` table with multiple-choice and short-answer items, a check that ties each type to its columns, `replace_material` extended with `quiz`) and the side fix `20261115134339_material_grants_hardening.sql` (the student role keeps only `select` on `summary_points`, `key_concepts`, `flashcards` and `ai_calls`).
+- Added `generateQuiz` in `lib/ai/quiz.ts` on the shared gateway in `lib/ai/call.ts`, with the schema as a zod discriminated union in `lib/ai/schemas.ts`. After parsing, the call fails (nothing saved) unless the question count is within the page-count range (30 pages → 10–20, 3 pages → 5–10, 150 pages → 50–60), 55–85 % are multiple choice, every multiple-choice question has 4 non-empty, distinct options, `correct_option` 0–3 and an explanation, every short-answer question has a model answer, no two questions have the same text (case and whitespace ignored) and every page is within the Document. The rows sent to `replace_material` carry all eight keys, the other type's fields as `null`.
+- `GENERATION_STEPS` is now `summaries, key_concepts, flashcards, quiz`; the runner runs `quiz` after `flashcards` the same way as the other steps. Quiz has no "Åpne" page yet.
+- The Document page reads the flashcard and question counts (head counts; for `questions` only the `id` column) once a job that planned quiz has completed, and shows and announces "Ferdig! Du har N kort og M spørsmål klare."; while the counts are not known yet, and for older jobs, it keeps "Studiemateriellet er klart.".
+- Wrote unit tests (`tests/unit/quiz.test.ts`: ranges, multiple-choice share, options, duplicates, pages, rows, prompt, failure mapping; quiz in the runner and in the step list) and extended the isolation test on dev (four steps and ten questions for a new job; `correct_option`, `explanation`, `model_answer` and `select *` refused to the student even on own rows; B cannot read A's questions; `replace_material` refuses quiz on a job that did not plan it and rows of the wrong shape; students cannot insert, update or delete on any material table or `ai_calls`). Every `runJob` in the isolation tests mocks all four calls.
+
+**What I (the student) did**
+- Reviewed and approved the spec; decided that the answer columns are closed to students now rather than in Story 3.2, and that quiz gets no viewing page in this story; approved applying both migrations to dev.
+
+**Problems the AI hit and how they were solved**
+- The Anthropic SDK turns the zod schema into a strict JSON schema in which `const`/`enum` only appear in a description, so the `type` value is not enforced by the API. The two shapes still differ by their required keys, and the SDK's zod parse rejects a wrong `type`, which the gateway maps to an invalid-output failure; the validation after parsing covers the rest.
+- Two existing runner tests used `quiz` as the example of a step the code cannot run; they now use `grounding`.
+
+**Verification**
+- `tsc`, `npm run lint` and `npm run build` pass; `npx vitest run` from PowerShell passes all 563 tests (29 files) on dev. No real Claude calls. The browser checks and the five timed runs for NFR1/NFR10 are still to do.

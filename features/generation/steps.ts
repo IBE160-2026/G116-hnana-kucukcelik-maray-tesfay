@@ -1,11 +1,17 @@
 import { isStaleJob } from "./cap";
-import { MESSAGE_GENERIC, REASON_STALE, RETRY_LIMIT } from "./messages";
+import {
+  MESSAGE_COMPLETED,
+  MESSAGE_GENERIC,
+  REASON_STALE,
+  RETRY_LIMIT,
+  messageCompletedWithCounts,
+} from "./messages";
 
 // The generation steps (AD-6, FR-15). GENERATION_STEPS is what a new job is
 // created to run; startGeneration freezes it onto the job row as
 // planned_steps (Story 2.3, decision 2), and the runner and the step list
-// read planned_steps, never this constant. Stories 2.4–2.5 append quiz and
-// grounding. Pure: no Supabase or Next.js imports, so the client component
+// read planned_steps, never this constant. Story 2.4 appended quiz; Story
+// 2.5 appends grounding. Pure: no Supabase or Next.js imports, so the client component
 // and tests can use it too.
 
 export const STEP_LABELS = {
@@ -32,6 +38,7 @@ export const GENERATION_STEPS = [
   "summaries",
   "key_concepts",
   "flashcards",
+  "quiz",
 ] as const satisfies readonly MaterialStep[];
 
 export type GenerationStep = (typeof GENERATION_STEPS)[number];
@@ -140,8 +147,74 @@ export function stepStates(job: JobRowForSteps, now: Date): JobView {
   };
 }
 
-/** What to announce when the view changes from `before` to `after`. */
-export function announcementFor(before: JobView, after: JobView): string | null {
+/** The Document's flashcard and question counts (head counts on the server). */
+export type MaterialCounts = { flashcards: number; questions: number };
+
+/**
+ * The text for a completed job (Story 2.4): "Ferdig! Du har N kort og M
+ * spørsmål klare." when the job planned quiz and the counts are known (read
+ * by the server once the job had completed), otherwise the generic
+ * "Studiemateriellet er klart." Never guessed counts.
+ */
+export function completionText(
+  plannedSteps: readonly string[],
+  counts: MaterialCounts | null,
+): string {
+  if (plannedSteps.includes("quiz") && counts) {
+    return messageCompletedWithCounts(counts.flashcards, counts.questions);
+  }
+  return MESSAGE_COMPLETED;
+}
+
+/** The status line above the steps; a completed job's is completionText. */
+export const STATUS_TEXT: Record<JobViewStatus, string> = {
+  queued: "Studiemateriellet står i kø.",
+  running: "Studiemateriellet lages nå.",
+  completed: MESSAGE_COMPLETED,
+  failed: "Det gikk ikke å lage studiemateriellet.",
+};
+
+/** The visible status line for a job (the completion text once completed). */
+export function statusLineText(
+  status: JobViewStatus,
+  plannedSteps: readonly string[],
+  counts: MaterialCounts | null,
+): string {
+  return status === "completed" ? completionText(plannedSteps, counts) : STATUS_TEXT[status];
+}
+
+/**
+ * The follow-up announcement once the counts arrive with the refresh after
+ * a job completed while the page was open (Story 2.4). `announced` is the
+ * completion text announced when the job completed on this page, or null
+ * if it did not (e.g. the page loaded with the job already completed).
+ * Returns the count sentence to announce, or null: nothing unless the job
+ * completed on this page, is still completed, planned quiz and the counts
+ * are known, and nothing when that sentence was already announced. The
+ * caller records the returned text as announced, so it is said once.
+ */
+export function completionFollowUp(
+  announced: string | null,
+  status: JobViewStatus,
+  plannedSteps: readonly string[],
+  counts: MaterialCounts | null,
+): string | null {
+  if (announced === null || status !== "completed" || counts === null) return null;
+  if (!plannedSteps.includes("quiz")) return null;
+  const text = completionText(plannedSteps, counts);
+  return text === announced ? null : text;
+}
+
+/**
+ * What to announce when the view changes from `before` to `after`;
+ * `completion` is the text for a job that has just completed (see
+ * completionText).
+ */
+export function announcementFor(
+  before: JobView,
+  after: JobView,
+  completion: string = MESSAGE_COMPLETED,
+): string | null {
   const parts: string[] = [];
   const wasDone = new Set<string>(before.steps.filter((s) => s.state === "done").map((s) => s.step));
   for (const step of after.steps) {
@@ -150,7 +223,7 @@ export function announcementFor(before: JobView, after: JobView): string | null 
     }
   }
   if (after.status !== before.status) {
-    if (after.status === "completed") parts.push("Studiemateriellet er klart.");
+    if (after.status === "completed") parts.push(completion);
     if (after.status === "failed") {
       parts.push(`Genereringen feilet: ${after.failureReason ?? MESSAGE_GENERIC}`);
     }

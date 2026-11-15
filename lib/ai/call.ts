@@ -26,7 +26,8 @@ import type { OutputLanguage } from "./schemas";
 // invalid-output mapping, the checks a schema cannot express (`validate`)
 // and exactly one content-free ai_calls row per attempt. Logs carry ids
 // only, never Document text, prompts or model output. Used by the summaries
-// (Story 2.1), key_concepts and flashcards (Story 2.3) calls.
+// (Story 2.1), key_concepts and flashcards (Story 2.3), and quiz (Story 2.4)
+// calls.
 
 export type DocumentPageText = { page_number: number; text: string };
 

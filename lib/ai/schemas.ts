@@ -3,8 +3,9 @@ import { z } from "zod";
 // The AI output shapes (AD-7, AD-14). Defined once here; the gateway passes
 // them to structured output (output_config.format) and the SDK parses the
 // reply with them. Checks a schema cannot express (page ranges, Section
-// order, points per Section, sentence counts, card counts) live in
-// lib/ai/summaries.ts, key-concepts.ts and flashcards.ts.
+// order, points per Section, sentence counts, card counts, the quiz's
+// multiple-choice share and distinct options) live in lib/ai/summaries.ts,
+// key-concepts.ts, flashcards.ts and quiz.ts.
 
 export const DETAIL_LEVELS = ["kort", "standard", "detaljert"] as const;
 export type DetailLevel = (typeof DETAIL_LEVELS)[number];
@@ -70,3 +71,49 @@ export const flashcardsOutputSchema = z.object({
 });
 
 export type FlashcardsOutput = z.infer<typeof flashcardsOutputSchema>;
+
+/** Length limits (characters) of the Story 2.4 quiz output; the prompt states them. */
+export const QUESTION_MAX = 1000;
+export const OPTION_MAX = 500;
+export const EXPLANATION_MAX = 2000;
+export const MODEL_ANSWER_MAX = 2000;
+
+/** The number of options of a multiple-choice question. */
+export const OPTION_COUNT = 4;
+
+export const QUESTION_TYPES = ["multiple_choice", "short_answer"] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+
+export const multipleChoiceQuestionSchema = z.object({
+  type: z.literal("multiple_choice"),
+  question: z.string().min(1).max(QUESTION_MAX),
+  options: z.array(z.string().min(1).max(OPTION_MAX)),
+  correct_option: z.number().int(),
+  explanation: z.string().min(1).max(EXPLANATION_MAX),
+  source_pages: z.array(z.number().int()),
+});
+
+export const shortAnswerQuestionSchema = z.object({
+  type: z.literal("short_answer"),
+  question: z.string().min(1).max(QUESTION_MAX),
+  model_answer: z.string().min(1).max(MODEL_ANSWER_MAX),
+  source_pages: z.array(z.number().int()),
+});
+
+/**
+ * One quiz question. Structured output gets it as anyOf of the two object
+ * shapes (each with its own required keys, no extra keys); the SDK's zod
+ * parse then enforces the type literal.
+ */
+export const questionSchema = z.discriminatedUnion("type", [
+  multipleChoiceQuestionSchema,
+  shortAnswerQuestionSchema,
+]);
+
+/** The quiz step's output (Story 2.4). */
+export const quizOutputSchema = z.object({
+  questions: z.array(questionSchema),
+});
+
+export type QuizOutput = z.infer<typeof quizOutputSchema>;
+export type QuizQuestion = z.infer<typeof questionSchema>;

@@ -23,6 +23,7 @@ import { retryGenerationWith } from "@/features/generation/retry";
 import { getDocument } from "@/features/documents/queries";
 import {
   getLatestJob,
+  getMaterialCounts,
   listFlashcards,
   listKeyConcepts,
   listMaterialKinds,
@@ -35,10 +36,12 @@ import type { AiClient } from "@/lib/ai/client";
 import type { Json } from "@/lib/supabase/database.types";
 import { generateFlashcards } from "@/lib/ai/flashcards";
 import { generateKeyConcepts } from "@/lib/ai/key-concepts";
+import { generateQuiz } from "@/lib/ai/quiz";
 import { generateSummaries } from "@/lib/ai/summaries";
 import type {
   FlashcardsOutput,
   KeyConceptsOutput,
+  QuizOutput,
   SummariesOutput,
 } from "@/lib/ai/schemas";
 import { makeNumberedPdf } from "../helpers/pdf";
@@ -64,8 +67,14 @@ import {
 // plans and runs summaries, key_concepts and flashcards; old-style rows get
 // {summaries}; B cannot read A's key concepts or flashcards; replace_material
 // refuses an unplanned kind; a time-budget stop leaves retry_count alone, a
-// real failure or stale job increments it. Every runJob here goes through
-// runMocked, so no test can reach the real Claude API.
+// real failure or stale job increments it. Story 2.4: a new job plans and
+// runs quiz as a fourth step; the answer columns of questions
+// (correct_option, explanation, model_answer) and select * are refused to
+// the authenticated role even on its own rows; B cannot read A's questions;
+// replace_material refuses quiz on a job that did not plan it; students
+// cannot insert, update or delete any material table or ai_calls. Every
+// runJob here goes through runMocked, so no test can reach the real Claude
+// API.
 
 const PAGES = 3;
 const created: string[] = [];
@@ -119,6 +128,31 @@ const CARDS_OUTPUT: FlashcardsOutput = {
   })),
 };
 
+// Story 2.4: 10 questions (3 pages → 5–10 accepted), 7 multiple choice (70 %).
+const QUIZ_OUTPUT: QuizOutput = {
+  questions: Array.from({ length: 10 }, (_, i) =>
+    i < 7
+      ? {
+          type: "multiple_choice" as const,
+          question: `Flervalg ${i + 1}?`,
+          options: [`A${i}`, `B${i}`, `C${i}`, `D${i}`],
+          correct_option: i % 4,
+          explanation: `Forklaring ${i + 1}.`,
+          source_pages: [(i % PAGES) + 1],
+        }
+      : {
+          type: "short_answer" as const,
+          question: `Kortsvar ${i + 1}?`,
+          model_answer: `Modellsvar ${i + 1}.`,
+          source_pages: [(i % PAGES) + 1],
+        },
+  ),
+};
+
+/** The columns of questions the authenticated role may select (decision 1). */
+const SAFE_QUESTION_COLUMNS =
+  "id, user_id, document_id, generation_job_id, position, type, question, options, source_pages, verification_status, unverified_reason, edited_by_user, created_at";
+
 /** A fake SDK client that answers with `output`. */
 function fakeAiWith(output: unknown): AiClient {
   return {
@@ -148,9 +182,11 @@ const mockedKeyConcepts: typeof generateKeyConcepts = (input, ctx) =>
   generateKeyConcepts(input, { ...ctx, client: fakeAiWith(CONCEPTS_OUTPUT) });
 const mockedFlashcards: typeof generateFlashcards = (input, ctx) =>
   generateFlashcards(input, { ...ctx, client: fakeAiWith(CARDS_OUTPUT) });
+const mockedQuiz: typeof generateQuiz = (input, ctx) =>
+  generateQuiz(input, { ...ctx, client: fakeAiWith(QUIZ_OUTPUT) });
 
 /**
- * runJob with all three calls mocked at the lib/ai boundary, so no test
+ * runJob with all four calls mocked at the lib/ai boundary, so no test
  * can reach the real Claude API.
  */
 function runMocked(
@@ -163,6 +199,7 @@ function runMocked(
     generate: mockedGenerate,
     generateKeyConcepts: mockedKeyConcepts,
     generateFlashcards: mockedFlashcards,
+    generateQuiz: mockedQuiz,
     ...overrides,
   });
 }
@@ -232,7 +269,7 @@ afterAll(async () => {
 });
 
 describe("generation: owner (positive control)", () => {
-  it("A starts a job: settings saved, job queued, then completed with all three planned steps", async () => {
+  it("A starts a job: settings saved, job queued, then completed with all four planned steps", async () => {
     const { result, scheduled } = await start(userA, documentA);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -246,7 +283,7 @@ describe("generation: owner (positive control)", () => {
       .eq("id", jobA)
       .single();
     expect(planned.data).toEqual({
-      planned_steps: ["summaries", "key_concepts", "flashcards"],
+      planned_steps: ["summaries", "key_concepts", "flashcards", "quiz"],
       failure_code: null,
     });
 
@@ -260,7 +297,7 @@ describe("generation: owner (positive control)", () => {
     await runMocked(jobA);
     expect(await jobRow(jobA)).toEqual({
       status: "completed",
-      steps_done: ["summaries", "key_concepts", "flashcards"],
+      steps_done: ["summaries", "key_concepts", "flashcards", "quiz"],
       failure_reason: null,
       user_id: userA.id,
     });
@@ -321,12 +358,60 @@ describe("generation: owner (positive control)", () => {
       generation_job_id: jobA,
     });
 
-    // One ai_calls row per call: three steps, three rows.
+    // Story 2.4: the questions, read by A through the safe columns only.
+    const { data: questions, error: questionsError } = await userA.client
+      .from("questions")
+      .select(SAFE_QUESTION_COLUMNS)
+      .eq("document_id", documentA)
+      .order("position");
+    expect(questionsError).toBeNull();
+    expect(questions).toHaveLength(10);
+    expect(questions?.filter((q) => q.type === "multiple_choice")).toHaveLength(7);
+    expect(questions?.[0]).toMatchObject({
+      position: 0,
+      type: "multiple_choice",
+      question: "Flervalg 1?",
+      options: ["A0", "B0", "C0", "D0"],
+      source_pages: [1],
+      user_id: userA.id,
+      document_id: documentA,
+      generation_job_id: jobA,
+      verification_status: "pending",
+      unverified_reason: null,
+      edited_by_user: false,
+    });
+    expect(questions?.[9]).toMatchObject({
+      position: 9,
+      type: "short_answer",
+      question: "Kortsvar 10?",
+      options: null,
+      source_pages: [1],
+    });
+    // The answers are stored (only the service role can read them).
+    const answers = await testAdminClient()
+      .from("questions")
+      .select("position, correct_option, explanation, model_answer")
+      .eq("document_id", documentA)
+      .order("position");
+    expect(answers.data?.[0]).toEqual({
+      position: 0,
+      correct_option: 0,
+      explanation: "Forklaring 1.",
+      model_answer: null,
+    });
+    expect(answers.data?.[9]).toEqual({
+      position: 9,
+      correct_option: null,
+      explanation: null,
+      model_answer: "Modellsvar 10.",
+    });
+
+    // One ai_calls row per call: four steps, four rows.
     const { data: calls } = await userA.client
       .from("ai_calls")
       .select("user_id, kind, job_id, input_tokens, output_tokens, outcome")
       .eq("job_id", jobA);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     for (const call of calls ?? []) {
       expect(call).toEqual({
         user_id: userA.id,
@@ -520,6 +605,58 @@ describe("generation: queries for the Document page", () => {
       "flashcards",
     ]);
     expect(await listMaterialKinds(userB.client, otherDocumentA)).toEqual([]);
+  });
+
+  it("Story 2.4: getMaterialCounts counts the job's flashcards and questions (head counts); B gets 0", async () => {
+    // The job that wrote otherDocumentA's material.
+    const writer = await testAdminClient()
+      .from("questions")
+      .select("generation_job_id")
+      .eq("document_id", otherDocumentA)
+      .limit(1)
+      .single();
+    expect(writer.error).toBeNull();
+    const jobId = writer.data!.generation_job_id;
+    const ids = { documentId: otherDocumentA, jobId, userId: userA.id };
+    expect(await getMaterialCounts(userA.client, ids)).toEqual({
+      flashcards: 6,
+      questions: 10,
+    });
+    // Filtered on the job (review E3): the newest job (inserted above) wrote
+    // nothing, so it counts 0 although the Document has material.
+    const latest = await getLatestJob(userA.client, otherDocumentA);
+    expect(latest?.id).not.toBe(jobId);
+    expect(
+      await getMaterialCounts(userA.client, { ...ids, jobId: latest!.id }),
+    ).toEqual({ flashcards: 0, questions: 0 });
+    expect(await getMaterialCounts(userB.client, { ...ids, userId: userB.id })).toEqual({
+      flashcards: 0,
+      questions: 0,
+    });
+  });
+
+  it("Story 2.4 review: a failed count read returns null and logs ids only", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      // A malformed job id makes both head counts fail (22P02).
+      expect(
+        await getMaterialCounts(userA.client, {
+          documentId: otherDocumentA,
+          jobId: "not-a-uuid",
+          userId: userA.id,
+        }),
+      ).toBeNull();
+      expect(info.mock.calls.map((args) => JSON.parse(String(args[0])))).toEqual([
+        {
+          event: "material_counts_failed",
+          userId: userA.id,
+          documentId: otherDocumentA,
+          jobId: "not-a-uuid",
+        },
+      ]);
+    } finally {
+      info.mockRestore();
+    }
   });
 
   it("getLatestJob returns the Document's newest job", async () => {
@@ -815,6 +952,160 @@ describe("generation: replace_material", () => {
     expect(cards.map((c) => [c.front, c.lang])).toEqual([["What?", "en"]]);
   });
 
+  it("Story 2.4: quiz on a job that did not plan it is refused; nothing is written", async () => {
+    const admin = testAdminClient();
+    const planned = await admin
+      .from("generation_jobs")
+      .select("planned_steps")
+      .eq("id", runningJob)
+      .single();
+    expect(planned.data?.planned_steps).toEqual(["summaries", "key_concepts", "flashcards"]);
+    const before = await admin
+      .from("questions")
+      .select("id, question")
+      .eq("document_id", documentA)
+      .order("position");
+    const stepsBefore = (await jobRow(runningJob))?.steps_done;
+    const { error } = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "quiz",
+      rows: [
+        {
+          position: 0,
+          type: "short_answer",
+          question: "Ikke planlagt?",
+          options: null,
+          correct_option: null,
+          explanation: null,
+          model_answer: "Nei.",
+          source_pages: [1],
+        },
+      ],
+    });
+    expect(error?.code).toBe("22023");
+    expect(error?.message).toContain("kind not planned");
+    const after = await admin
+      .from("questions")
+      .select("id, question")
+      .eq("document_id", documentA)
+      .order("position");
+    expect(after.data).toEqual(before.data);
+    expect((await jobRow(runningJob))?.steps_done).toEqual(stepsBefore);
+  });
+
+  it("Story 2.4: a planned quiz replaces the Document's questions, stamped from the job; bad shapes and pages are refused", async () => {
+    const admin = testAdminClient();
+    const planned = await admin
+      .from("generation_jobs")
+      .update({ planned_steps: ["summaries", "key_concepts", "flashcards", "quiz"] })
+      .eq("id", runningJob);
+    expect(planned.error).toBeNull();
+
+    const mcRow = {
+      position: 0,
+      type: "multiple_choice",
+      question: "Ny flervalg?",
+      options: ["a", "b", "c", "d"],
+      correct_option: 2,
+      explanation: "Fordi c.",
+      model_answer: null,
+      source_pages: [2],
+    };
+    const saRow = {
+      position: 1,
+      type: "short_answer",
+      question: "Ny kortsvar?",
+      options: null,
+      correct_option: null,
+      explanation: null,
+      model_answer: "Svar.",
+      source_pages: [3],
+    };
+
+    // A multiple-choice row with a model answer or 3 options breaks
+    // questions_type_shape; a page outside the Document is refused; none
+    // of them writes anything.
+    const before = await admin
+      .from("questions")
+      .select("id")
+      .eq("document_id", documentA)
+      .order("position");
+    for (const [rows, code, fragment] of [
+      [[{ ...mcRow, model_answer: "x" }], "23514", "questions_type_shape"],
+      [[{ ...mcRow, options: ["a", "b", "c"] }], "23514", "questions_type_shape"],
+      [[{ ...saRow, position: 0, source_pages: [PAGES + 1] }], "22023", "page outside the document"],
+    ] as [Json, string, string][]) {
+      const { error } = await admin.rpc("replace_material", {
+        job_id: runningJob,
+        kind: "quiz",
+        rows,
+      });
+      expect(error?.code).toBe(code);
+      expect(error?.message).toContain(fragment);
+    }
+    expect(
+      (await admin.from("questions").select("id").eq("document_id", documentA).order("position"))
+        .data,
+    ).toEqual(before.data);
+
+    // The multiple-choice row carries another user's, Document's and job's
+    // ids; they are ignored and the job's are stored (review V6).
+    const foreign = {
+      ...mcRow,
+      user_id: userB.id,
+      document_id: otherDocumentA,
+      generation_job_id: jobA,
+    };
+    const saved = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "quiz",
+      rows: [foreign, saRow],
+    });
+    expect(saved.error).toBeNull();
+    const stored = async () =>
+      (
+        await admin
+          .from("questions")
+          .select(
+            "position, type, question, options, correct_option, explanation, model_answer, source_pages, user_id, document_id, generation_job_id, verification_status",
+          )
+          .eq("generation_job_id", runningJob)
+          .order("position")
+      ).data;
+    const stamped = {
+      user_id: userA.id,
+      document_id: documentA,
+      generation_job_id: runningJob,
+      verification_status: "pending",
+    };
+    expect(await stored()).toEqual([
+      { ...mcRow, ...stamped },
+      { ...saRow, ...stamped },
+    ]);
+    expect((await jobRow(runningJob))?.steps_done).toContain("quiz");
+
+    // A second successful quiz write on the same running job: the rows are
+    // replaced, and quiz is in steps_done exactly once (review V5).
+    const again = await admin.rpc("replace_material", {
+      job_id: runningJob,
+      kind: "quiz",
+      rows: [mcRow, saRow],
+    });
+    expect(again.error).toBeNull();
+    expect(await stored()).toEqual([
+      { ...mcRow, ...stamped },
+      { ...saRow, ...stamped },
+    ]);
+    expect(
+      (await jobRow(runningJob))?.steps_done.filter((step) => step === "quiz"),
+    ).toEqual(["quiz"]);
+    // Other Documents keep theirs.
+    expect(
+      ((await admin.from("questions").select("id").eq("document_id", otherDocumentA)).data ?? [])
+        .length,
+    ).toBe(10);
+  });
+
   it("students cannot call it", async () => {
     for (const client of [userA.client, userB.client, userClient()]) {
       const { error } = await client.rpc("replace_material", {
@@ -882,7 +1173,7 @@ describe("generation: time budget mid-job, then retry (Story 2.3)", () => {
       .single();
     expect(done.data).toEqual({
       status: "completed",
-      steps_done: ["summaries", "key_concepts", "flashcards"],
+      steps_done: ["summaries", "key_concepts", "flashcards", "quiz"],
       failure_code: null,
       retry_count: 0,
     });
@@ -1390,17 +1681,58 @@ describe("generation: user B against user A's data", () => {
     expect(data).toEqual([]);
   });
 
-  it("B cannot read A's jobs, summary points, key concepts, flashcards or ai_calls", async () => {
+  it("B cannot read A's jobs, summary points, key concepts, flashcards, questions or ai_calls", async () => {
     for (const table of [
       "generation_jobs",
       "summary_points",
       "key_concepts",
       "flashcards",
+      "questions",
       "ai_calls",
     ] as const) {
       const { data, error } = await userB.client.from(table).select("id");
       expect(error).toBeNull();
       expect(data).toEqual([]);
+    }
+    // Story 2.4: not even through the safe columns, filtered to A's Document.
+    const { data, error } = await userB.client
+      .from("questions")
+      .select(SAFE_QUESTION_COLUMNS)
+      .eq("document_id", otherDocumentA);
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it("Story 2.4: the answer columns and select * of questions are refused, even on A's own rows", async () => {
+    // A has questions on otherDocumentA (the safe columns are readable).
+    const safe = await userA.client
+      .from("questions")
+      .select("id, type, question, options")
+      .eq("document_id", otherDocumentA);
+    expect(safe.error).toBeNull();
+    expect((safe.data ?? []).length).toBe(10);
+    for (const user of [userA, userB]) {
+      for (const columns of [
+        "correct_option",
+        "explanation",
+        "model_answer",
+        "id, correct_option",
+        "*",
+      ]) {
+        const { data, error } = await user.client
+          .from("questions")
+          .select(columns)
+          .eq("document_id", otherDocumentA);
+        expect(error?.code).toBe("42501");
+        expect(data).toBeNull();
+      }
+      // Not through a filter on an answer column either.
+      const filtered = await user.client
+        .from("questions")
+        .select("id")
+        .eq("document_id", otherDocumentA)
+        .eq("correct_option", 0);
+      expect(filtered.error?.code).toBe("42501");
     }
   });
 
@@ -1487,6 +1819,73 @@ describe("generation: user B against user A's data", () => {
     expect((await listKeyConcepts(userA.client, otherDocumentA)).length).toBeGreaterThan(0);
   });
 
+  it("Story 2.4: students cannot insert, update or delete on any material table or ai_calls, even their own rows", async () => {
+    const admin = testAdminClient();
+    const own = await admin
+      .from("questions")
+      .select("generation_job_id")
+      .eq("document_id", otherDocumentA)
+      .limit(1)
+      .single();
+    expect(own.error).toBeNull();
+    const jobId = own.data!.generation_job_id;
+
+    for (const user of [userA, userB]) {
+      const question = await user.client.from("questions").insert({
+        user_id: user.id,
+        document_id: otherDocumentA,
+        generation_job_id: jobId,
+        position: 99,
+        type: "short_answer",
+        question: "x?",
+        model_answer: "x",
+        source_pages: [1],
+      });
+      expect(question.error?.code).toBe("42501");
+    }
+
+    type MaterialTable = "summary_points" | "key_concepts" | "flashcards" | "questions";
+    const count = async (table: MaterialTable) =>
+      (
+        await admin
+          .from(table)
+          .select("id", { count: "exact", head: true })
+          .eq("document_id", otherDocumentA)
+      ).count;
+    const counts = async () => ({
+      summary_points: await count("summary_points"),
+      key_concepts: await count("key_concepts"),
+      flashcards: await count("flashcards"),
+      questions: await count("questions"),
+    });
+    const before = await counts();
+    expect(before.questions).toBe(10);
+
+    // Updates and deletes by the owner on its own rows.
+    const writes = [
+      () => userA.client.from("summary_points").update({ text: "x" }).eq("document_id", otherDocumentA),
+      () => userA.client.from("summary_points").delete().eq("document_id", otherDocumentA),
+      () => userA.client.from("key_concepts").update({ term: "x" }).eq("document_id", otherDocumentA),
+      () => userA.client.from("key_concepts").delete().eq("document_id", otherDocumentA),
+      () => userA.client.from("flashcards").update({ front: "x" }).eq("document_id", otherDocumentA),
+      () => userA.client.from("flashcards").delete().eq("document_id", otherDocumentA),
+      () => userA.client.from("questions").update({ question: "x?" }).eq("document_id", otherDocumentA),
+      () => userA.client.from("questions").update({ correct_option: 0 }).eq("document_id", otherDocumentA),
+      () => userA.client.from("questions").update({ edited_by_user: true }).eq("document_id", otherDocumentA),
+      () => userA.client.from("questions").delete().eq("document_id", otherDocumentA),
+      () => userA.client.from("ai_calls").update({ model: "x" }).eq("user_id", userA.id),
+      () => userA.client.from("ai_calls").delete().eq("user_id", userA.id),
+    ];
+    for (const write of writes) {
+      const { error } = await write();
+      expect(error?.code).toBe("42501");
+    }
+    expect(await counts()).toEqual(before);
+    const calls = await admin.from("ai_calls").select("model").eq("user_id", userA.id);
+    expect((calls.data ?? []).length).toBeGreaterThan(0);
+    expect(calls.data?.some((c) => c.model === "x")).toBe(false);
+  });
+
   it("anon cannot read any of the tables", async () => {
     const anon = userClient();
     for (const table of [
@@ -1494,6 +1893,7 @@ describe("generation: user B against user A's data", () => {
       "summary_points",
       "key_concepts",
       "flashcards",
+      "questions",
       "ai_calls",
     ] as const) {
       const { data, error } = await anon.from(table).select("id");
@@ -1504,13 +1904,13 @@ describe("generation: user B against user A's data", () => {
 });
 
 describe("generation cascade", () => {
-  it("deleting the Document removes its jobs, summary points, key concepts and flashcards; ai_calls stay without job_id", async () => {
+  it("deleting the Document removes its jobs, summary points, key concepts, flashcards and questions; ai_calls stay without job_id", async () => {
     const admin = testAdminClient();
     const { error } = await userA.client.from("documents").delete().eq("id", documentA);
     expect(error).toBeNull();
     const jobs = await admin.from("generation_jobs").select("id").eq("document_id", documentA);
     expect(jobs.data).toEqual([]);
-    for (const table of ["summary_points", "key_concepts", "flashcards"] as const) {
+    for (const table of ["summary_points", "key_concepts", "flashcards", "questions"] as const) {
       const rows = await admin.from(table).select("id").eq("document_id", documentA);
       expect(rows.data).toEqual([]);
     }

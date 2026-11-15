@@ -1,6 +1,6 @@
 import type { AiFailureReason } from "@/lib/ai";
 
-// Safe Norwegian messages for generation (Stories 2.1–2.3). Pure: no Supabase or
+// Safe Norwegian messages for generation (Stories 2.1–2.4). Pure: no Supabase or
 // Next.js imports, so components and tests can use it too.
 
 export const MESSAGE_DOCUMENT_NOT_FOUND = "Fant ikke dokumentet.";
@@ -19,6 +19,13 @@ export const RETRY_LIMIT = 3;
 export const MESSAGE_RETRY_LIMIT =
   "Du har prøvd denne genereringen 3 ganger. Start en ny med «Lag studiemateriell».";
 export const MESSAGE_STARTED = "Du kan gå videre, vi jobber i bakgrunnen.";
+// The end of a completed job (Story 2.4): with the counts once the job
+// planned quiz and they are known from the server, the generic text
+// otherwise.
+export const MESSAGE_COMPLETED = "Studiemateriellet er klart.";
+export function messageCompletedWithCounts(flashcards: number, questions: number): string {
+  return `Ferdig! Du har ${flashcards} kort og ${questions} spørsmål klare.`;
+}
 export const MESSAGE_REALTIME_DOWN =
   "Vi får ikke oppdatert fremdriften automatisk. Last siden på nytt.";
 

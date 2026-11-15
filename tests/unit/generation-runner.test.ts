@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { generateFlashcards, generateKeyConcepts, generateSummaries } from "@/lib/ai";
+import type {
+  generateFlashcards,
+  generateKeyConcepts,
+  generateQuiz,
+  generateSummaries,
+} from "@/lib/ai";
 import {
   fakeGenerationClient,
   genSteps,
@@ -134,6 +139,30 @@ const CARD_ROWS = [{ position: 0, front: "Hva?", back: "Svar.", source_pages: [2
 
 type GenerateKeyConcepts = typeof generateKeyConcepts;
 type GenerateFlashcards = typeof generateFlashcards;
+type GenerateQuiz = typeof generateQuiz;
+
+const QUESTION_ROWS = [
+  {
+    position: 0,
+    type: "multiple_choice" as const,
+    question: "Hva?",
+    options: ["A", "B", "C", "D"],
+    correct_option: 1,
+    explanation: "Fordi.",
+    model_answer: null,
+    source_pages: [1],
+  },
+  {
+    position: 1,
+    type: "short_answer" as const,
+    question: "Hvorfor?",
+    options: null,
+    correct_option: null,
+    explanation: null,
+    model_answer: "Svar.",
+    source_pages: [2],
+  },
+];
 
 /** A job that plans all three Story 2.3 steps, with all three calls mocked. */
 function setupThree(
@@ -142,6 +171,7 @@ function setupThree(
     summaries?: Generate;
     keyConcepts?: GenerateKeyConcepts;
     flashcards?: GenerateFlashcards;
+    quiz?: GenerateQuiz;
   } = {},
   elapsedMs: number | ((log: GenCall[]) => number) = 0,
 ) {
@@ -170,6 +200,9 @@ function setupThree(
   const genCards = vi.fn<GenerateFlashcards>(
     calls.flashcards ?? (async () => ({ ok: true, rows: CARD_ROWS, usage: USAGE })),
   );
+  const genQuiz = vi.fn<GenerateQuiz>(
+    calls.quiz ?? (async () => ({ ok: true, rows: QUESTION_ROWS, usage: USAGE })),
+  );
   const elapsed = typeof elapsedMs === "number" ? () => elapsedMs : () => elapsedMs(fake.log);
   const promise = runJob(JOB, {
     startedAt: T0,
@@ -177,9 +210,10 @@ function setupThree(
     generate: gen,
     generateKeyConcepts: genConcepts,
     generateFlashcards: genCards,
+    generateQuiz: genQuiz,
     now: () => T0 + elapsed(),
   });
-  return { promise, log: fake.log, gen, genConcepts, genCards };
+  return { promise, log: fake.log, gen, genConcepts, genCards, genQuiz };
 }
 
 const rpcKinds = (log: GenCall[]) =>
@@ -606,7 +640,7 @@ describe("runJob: planned steps (Story 2.3)", () => {
     });
   });
 
-  it("a planned step this code cannot run (quiz) → failed (error), nothing written for it", async () => {
+  it("a planned step this code cannot run (grounding) → failed (error), nothing written for it", async () => {
     const { promise, log } = setup({
       job: {
         id: JOB,
@@ -615,7 +649,7 @@ describe("runJob: planned steps (Story 2.3)", () => {
         status: "queued",
         detail_level: "standard",
         output_language: "nb",
-        planned_steps: ["summaries", "quiz"],
+        planned_steps: ["summaries", "grounding"],
       },
     });
     await promise;
@@ -644,6 +678,100 @@ describe("runJob: planned steps (Story 2.3)", () => {
     expect(updates(log)).toEqual([
       expect.objectContaining({ status: "failed", failure_code: "error" }),
     ]);
+  });
+});
+
+describe("runJob: quiz step (Story 2.4)", () => {
+  const FOUR_JOB = {
+    id: JOB,
+    user_id: USER,
+    document_id: DOCUMENT,
+    status: "queued",
+    detail_level: "detaljert",
+    output_language: "en",
+    // Out of order on purpose: the runner uses the AD-6 order.
+    planned_steps: ["quiz", "flashcards", "summaries", "key_concepts"],
+  };
+
+  it("runs the four planned steps in AD-6 order; quiz last, through replace_material", async () => {
+    const { promise, log, genQuiz } = setupThree({ job: FOUR_JOB });
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries", "key_concepts", "flashcards", "quiz"]);
+    expect(genQuiz).toHaveBeenCalledTimes(1);
+    // The Document's page text, read once; no Detail Level.
+    expect(genQuiz.mock.calls[0][0]).toEqual({
+      pages: [
+        { page_number: 1, text: "a" },
+        { page_number: 2, text: "b" },
+      ],
+      pageCount: 2,
+      outputLanguage: "en",
+    });
+    expect(genQuiz.mock.calls[0][1]).toMatchObject({
+      userId: USER,
+      documentId: DOCUMENT,
+      jobId: JOB,
+    });
+    expect(genSteps(log).filter((s) => s === "select document_pages")).toHaveLength(1);
+    const rpcs = log.filter((c) => c.op === "rpc");
+    expect(rpcs[3].values).toEqual({ job_id: JOB, kind: "quiz", rows: QUESTION_ROWS });
+    expect(heartbeats(log)).toHaveLength(4);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed", failure_code: null });
+  });
+
+  it("a pre-2.4 job (no quiz planned) never calls the quiz step", async () => {
+    const { promise, log, genQuiz } = setupThree();
+    await promise;
+    expect(genQuiz).not.toHaveBeenCalled();
+    expect(rpcKinds(log)).toEqual(["summaries", "key_concepts", "flashcards"]);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("resume: the three earlier steps done → only quiz runs", async () => {
+    const { promise, log, gen, genConcepts, genCards, genQuiz } = setupThree({
+      job: FOUR_JOB,
+      current: { status: "running", steps_done: ["summaries", "key_concepts", "flashcards"] },
+    });
+    await promise;
+    expect(gen).not.toHaveBeenCalled();
+    expect(genConcepts).not.toHaveBeenCalled();
+    expect(genCards).not.toHaveBeenCalled();
+    expect(genQuiz).toHaveBeenCalledTimes(1);
+    expect(rpcKinds(log)).toEqual(["quiz"]);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("an invalid quiz → failed (error) with the invalid-output text; no quiz rows written", async () => {
+    const { promise, log } = setupThree(
+      { job: FOUR_JOB },
+      {
+        quiz: async () => ({
+          ok: false,
+          reason: "invalid_output",
+          outcome: "invalid_output",
+          usage: USAGE,
+        }),
+      },
+    );
+    await promise;
+    expect(rpcKinds(log)).toEqual(["summaries", "key_concepts", "flashcards"]);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_INVALID_OUTPUT,
+      failure_code: "error",
+    });
+  });
+
+  it("time budget before quiz → failed with failure_code time_budget, quiz not called", async () => {
+    const { promise, log, genQuiz } = setupThree({ job: FOUR_JOB }, {}, (l) =>
+      l.filter((c) => c.op === "rpc").length >= 3 ? FUNCTION_BUDGET_MS - 60_000 : 0,
+    );
+    await promise;
+    expect(genQuiz).not.toHaveBeenCalled();
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_code: "time_budget",
+    });
   });
 });
 
@@ -739,7 +867,7 @@ describe("runJob: budget-shortened timeout (Story 2.3 review)", () => {
         status: "queued",
         detail_level: "standard",
         output_language: "nb",
-        planned_steps: ["summaries", "quiz"],
+        planned_steps: ["summaries", "grounding"],
       },
     });
     await promise;
@@ -751,7 +879,7 @@ describe("runJob: budget-shortened timeout (Story 2.3 review)", () => {
       userId: USER,
       documentId: DOCUMENT,
       jobId: JOB,
-      step: "quiz",
+      step: "grounding",
     });
   });
 });

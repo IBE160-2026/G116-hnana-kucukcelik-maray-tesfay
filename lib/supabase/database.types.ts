@@ -367,6 +367,78 @@ export type Database = {
         }
         Relationships: []
       }
+      questions: {
+        Row: {
+          correct_option: number | null
+          created_at: string
+          document_id: string
+          edited_by_user: boolean
+          explanation: string | null
+          generation_job_id: string
+          id: string
+          model_answer: string | null
+          options: string[] | null
+          position: number
+          question: string
+          source_pages: number[]
+          type: string
+          unverified_reason: string | null
+          user_id: string
+          verification_status: string
+        }
+        Insert: {
+          correct_option?: number | null
+          created_at?: string
+          document_id: string
+          edited_by_user?: boolean
+          explanation?: string | null
+          generation_job_id: string
+          id?: string
+          model_answer?: string | null
+          options?: string[] | null
+          position: number
+          question: string
+          source_pages: number[]
+          type: string
+          unverified_reason?: string | null
+          user_id: string
+          verification_status?: string
+        }
+        Update: {
+          correct_option?: number | null
+          created_at?: string
+          document_id?: string
+          edited_by_user?: boolean
+          explanation?: string | null
+          generation_job_id?: string
+          id?: string
+          model_answer?: string | null
+          options?: string[] | null
+          position?: number
+          question?: string
+          source_pages?: number[]
+          type?: string
+          unverified_reason?: string | null
+          user_id?: string
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "questions_document_owner_fkey"
+            columns: ["document_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "questions_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "generation_jobs"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       summary_points: {
         Row: {
           created_at: string

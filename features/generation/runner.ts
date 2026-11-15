@@ -3,6 +3,7 @@ import {
   OUTPUT_LANGUAGES,
   generateFlashcards,
   generateKeyConcepts,
+  generateQuiz,
   generateSummaries,
   type AiCallContext,
   type AiFailureReason,
@@ -49,6 +50,7 @@ export type RunOptions = {
   generate?: typeof generateSummaries;
   generateKeyConcepts?: typeof generateKeyConcepts;
   generateFlashcards?: typeof generateFlashcards;
+  generateQuiz?: typeof generateQuiz;
   now?: () => number;
 };
 
@@ -66,6 +68,7 @@ type StepContext = {
   generate: typeof generateSummaries;
   generateKeyConcepts: typeof generateKeyConcepts;
   generateFlashcards: typeof generateFlashcards;
+  generateQuiz: typeof generateQuiz;
   /** The Document's pages, read once by the first step that needs them. */
   document?: LoadedDocument;
 };
@@ -141,6 +144,15 @@ const STEP_CALLS: Partial<Record<MaterialStep, StepCall>> = {
     ),
   flashcards: (ctx, document, aiCtx) =>
     ctx.generateFlashcards(
+      {
+        pages: document.pages,
+        pageCount: document.pageCount,
+        outputLanguage: ctx.outputLanguage,
+      },
+      aiCtx,
+    ),
+  quiz: (ctx, document, aiCtx) =>
+    ctx.generateQuiz(
       {
         pages: document.pages,
         pageCount: document.pageCount,
@@ -299,6 +311,7 @@ export async function runJob(jobId: string, options: RunOptions): Promise<void> 
       generate: options.generate ?? generateSummaries,
       generateKeyConcepts: options.generateKeyConcepts ?? generateKeyConcepts,
       generateFlashcards: options.generateFlashcards ?? generateFlashcards,
+      generateQuiz: options.generateQuiz ?? generateQuiz,
     };
 
     // 3. The planned steps, in order. Before each: the row still exists and
