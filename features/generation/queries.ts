@@ -1,9 +1,11 @@
 import type { GenerationClient } from "./start";
+import type { MaterialCounts } from "./steps";
 
 // Reads for the Document page and the material pages. They take the
 // caller's user-session client, so RLS limits them to the caller's own
 // rows. Never pass the admin client here. They throw on a database error;
-// pages let the error boundary handle it.
+// pages let the error boundary handle it (except getMaterialCounts, which
+// logs and returns null).
 
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -173,6 +175,46 @@ export async function listMaterialKinds(
     }),
   );
   return found.filter((kind): kind is StoredMaterialKind => kind !== null);
+}
+
+/**
+ * The flashcard and question counts written by one completed job, for the
+ * completion message (Story 2.4). Both counts are filtered on the job, so a
+ * newer job replacing the material cannot make them stale. Head counts
+ * only: no rows are read, and for questions only the id column is named,
+ * since the answer columns are not selectable by the authenticated role
+ * (decision 1). Unlike the other reads here it does not throw: on a
+ * database error it logs the ids and returns null, and the page shows the
+ * generic completion text instead.
+ */
+export async function getMaterialCounts(
+  client: GenerationClient,
+  ids: { documentId: string; jobId: string; userId?: string },
+): Promise<MaterialCounts | null> {
+  const [flashcards, questions] = await Promise.all([
+    client
+      .from("flashcards")
+      .select("id", { count: "exact", head: true })
+      .eq("document_id", ids.documentId)
+      .eq("generation_job_id", ids.jobId),
+    client
+      .from("questions")
+      .select("id", { count: "exact", head: true })
+      .eq("document_id", ids.documentId)
+      .eq("generation_job_id", ids.jobId),
+  ]);
+  if (flashcards.error || questions.error) {
+    console.info(
+      JSON.stringify({
+        event: "material_counts_failed",
+        userId: ids.userId ?? null,
+        documentId: ids.documentId,
+        jobId: ids.jobId,
+      }),
+    );
+    return null;
+  }
+  return { flashcards: flashcards.count ?? 0, questions: questions.count ?? 0 };
 }
 
 /** The Document's Key Concepts in stored order (first appearance). */

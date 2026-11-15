@@ -4,13 +4,17 @@ import {
   STEP_LABELS,
   STEP_ROUTES,
   STEP_STATE_TEXT,
+  STATUS_TEXT,
   announcementFor,
   canRetry,
+  completionFollowUp,
+  completionText,
   effectiveNow,
   orderedSteps,
   parseJobPayload,
   pickNewerRow,
   shouldRefreshOnEnd,
+  statusLineText,
   stepHref,
   stepStates,
 } from "@/features/generation/steps";
@@ -44,8 +48,8 @@ function job(
 }
 
 describe("GENERATION_STEPS", () => {
-  it("plans summaries, key_concepts and flashcards, with the Norwegian labels", () => {
-    expect(GENERATION_STEPS).toEqual(["summaries", "key_concepts", "flashcards"]);
+  it("plans summaries, key_concepts, flashcards and quiz, with the Norwegian labels", () => {
+    expect(GENERATION_STEPS).toEqual(["summaries", "key_concepts", "flashcards", "quiz"]);
     expect(STEP_LABELS).toEqual({
       summaries: "Sammendrag",
       key_concepts: "Nøkkelbegreper",
@@ -330,6 +334,162 @@ describe("planned steps (Story 2.3)", () => {
     // Kinds of later stories have no page yet.
     expect(stepHref("doc-1", "quiz")).toBeNull();
     expect(stepHref("doc-1", "grounding")).toBeNull();
+  });
+});
+
+describe("quiz step (Story 2.4)", () => {
+  const OLD = ["summaries", "key_concepts", "flashcards"];
+  const NEW = ["summaries", "key_concepts", "flashcards", "quiz"];
+  const COUNTS = { flashcards: 20, questions: 15 };
+
+  it("a new job lists four steps; quiz is pågår after flashcards", () => {
+    expect(
+      stepStates(job("running", OLD, { planned_steps: NEW }), NOW).steps,
+    ).toEqual([
+      { step: "summaries", label: "Sammendrag", state: "done" },
+      { step: "key_concepts", label: "Nøkkelbegreper", state: "done" },
+      { step: "flashcards", label: "Flashcards", state: "done" },
+      { step: "quiz", label: "Quiz", state: "active" },
+    ]);
+  });
+
+  it("a pre-2.4 job (no quiz planned) shows no quiz step, nothing venter", () => {
+    const view = stepStates(job("completed", OLD, { planned_steps: OLD }), NOW);
+    expect(view.steps.map((s) => s.step)).toEqual(OLD);
+    expect(view.steps.some((s) => s.state === "waiting")).toBe(false);
+  });
+
+  it("quiz has no route: no Åpne link (decision 2)", () => {
+    expect(STEP_ROUTES.quiz).toBeUndefined();
+    expect(stepHref("doc-1", "quiz")).toBeNull();
+  });
+
+  it("completionText: counts only when quiz is planned and counts are known", () => {
+    expect(completionText(NEW, COUNTS)).toBe("Ferdig! Du har 20 kort og 15 spørsmål klare.");
+    expect(completionText(NEW, null)).toBe("Studiemateriellet er klart.");
+    expect(completionText(OLD, COUNTS)).toBe("Studiemateriellet er klart.");
+    expect(completionText(OLD, null)).toBe("Studiemateriellet er klart.");
+  });
+
+  it("the completion announcement uses the given completion text", () => {
+    const before = stepStates(job("running", OLD, { planned_steps: NEW }), NOW);
+    const after = stepStates(job("completed", NEW, { planned_steps: NEW }), NOW);
+    expect(announcementFor(before, after, completionText(NEW, COUNTS))).toBe(
+      "Quiz er ferdig. Ferdig! Du har 20 kort og 15 spørsmål klare.",
+    );
+    // Counts not known yet on the client: the generic text, never guessed counts.
+    expect(announcementFor(before, after, completionText(NEW, null))).toBe(
+      "Quiz er ferdig. Studiemateriellet er klart.",
+    );
+    // Default stays the generic text (pre-2.4 jobs).
+    expect(announcementFor(before, after)).toBe("Quiz er ferdig. Studiemateriellet er klart.");
+  });
+
+  it("no completion text when the job did not complete", () => {
+    const before = stepStates(job("running", OLD, { planned_steps: NEW }), NOW);
+    const failed = stepStates(
+      job("failed", OLD, { planned_steps: NEW, failure_reason: "Feil" }),
+      NOW,
+    );
+    expect(announcementFor(before, failed, completionText(NEW, COUNTS))).toBe(
+      "Genereringen feilet: Feil",
+    );
+  });
+
+  it("statusLineText: the visible line of a completed job is completionText", () => {
+    expect(statusLineText("completed", NEW, COUNTS)).toBe(completionText(NEW, COUNTS));
+    expect(statusLineText("completed", NEW, COUNTS)).toBe(
+      "Ferdig! Du har 20 kort og 15 spørsmål klare.",
+    );
+    expect(statusLineText("completed", NEW, null)).toBe("Studiemateriellet er klart.");
+    expect(statusLineText("completed", OLD, COUNTS)).toBe("Studiemateriellet er klart.");
+    expect(statusLineText("running", NEW, COUNTS)).toBe(STATUS_TEXT.running);
+    expect(statusLineText("queued", NEW, null)).toBe(STATUS_TEXT.queued);
+    expect(statusLineText("failed", NEW, COUNTS)).toBe(STATUS_TEXT.failed);
+  });
+
+  // The follow-up announcement as JobProgress drives it: on the render where
+  // the status flips to completed it records the completion text it
+  // announced; on every render it asks completionFollowUp and records what
+  // it announces. Returns the follow-up announcements only.
+  function followUps(
+    planned: string[],
+    renders: { status: "queued" | "running" | "completed" | "failed"; counts: typeof COUNTS | null }[],
+  ): string[] {
+    const said: string[] = [];
+    let announced: string | null = null;
+    let before = renders[0].status;
+    for (const { status, counts } of renders) {
+      if (before !== "completed" && status === "completed") {
+        announced = completionText(planned, counts);
+      }
+      before = status;
+      const text = completionFollowUp(announced, status, planned, counts);
+      if (text) {
+        announced = text;
+        said.push(text);
+      }
+    }
+    return said;
+  }
+
+  it("completionFollowUp: counts arriving after the completion flip are announced once", () => {
+    expect(
+      followUps(NEW, [
+        { status: "running", counts: null },
+        { status: "completed", counts: null },
+        { status: "completed", counts: COUNTS },
+        // Repeated renders (and refreshes with the same counts): nothing more.
+        { status: "completed", counts: COUNTS },
+        { status: "completed", counts: { ...COUNTS } },
+      ]),
+    ).toEqual(["Ferdig! Du har 20 kort og 15 spørsmål klare."]);
+    // Directly: once announced, the same sentence is not returned again.
+    const sentence = completionText(NEW, COUNTS);
+    expect(completionFollowUp("Studiemateriellet er klart.", "completed", NEW, COUNTS)).toBe(
+      sentence,
+    );
+    expect(completionFollowUp(sentence, "completed", NEW, COUNTS)).toBeNull();
+  });
+
+  it("completionFollowUp: nothing on a page that loaded with the job completed", () => {
+    expect(
+      followUps(NEW, [
+        { status: "completed", counts: COUNTS },
+        { status: "completed", counts: COUNTS },
+      ]),
+    ).toEqual([]);
+    expect(completionFollowUp(null, "completed", NEW, COUNTS)).toBeNull();
+  });
+
+  it("completionFollowUp: nothing while the counts are null", () => {
+    expect(
+      followUps(NEW, [
+        { status: "running", counts: null },
+        { status: "completed", counts: null },
+        { status: "completed", counts: null },
+      ]),
+    ).toEqual([]);
+    // Not even after a count sentence was announced and a later read failed.
+    expect(
+      completionFollowUp(completionText(NEW, COUNTS), "completed", NEW, null),
+    ).toBeNull();
+  });
+
+  it("completionFollowUp: nothing for a job without quiz planned", () => {
+    expect(
+      followUps(OLD, [
+        { status: "running", counts: null },
+        { status: "completed", counts: null },
+        { status: "completed", counts: COUNTS },
+      ]),
+    ).toEqual([]);
+    expect(completionFollowUp("Studiemateriellet er klart.", "completed", OLD, COUNTS)).toBeNull();
+  });
+
+  it("completionFollowUp: nothing unless the job is completed", () => {
+    expect(completionFollowUp("Studiemateriellet er klart.", "failed", NEW, COUNTS)).toBeNull();
+    expect(completionFollowUp("Studiemateriellet er klart.", "running", NEW, COUNTS)).toBeNull();
   });
 });
 

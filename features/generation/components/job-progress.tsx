@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { CheckCircle2, Circle, Clock, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { retryGeneration } from "../actions";
 import {
@@ -18,14 +18,17 @@ import {
   STEP_STATE_TEXT,
   announcementFor,
   canRetry,
+  completionFollowUp,
+  completionText,
   effectiveNow,
   parseJobPayload,
   pickNewerRow,
   shouldRefreshOnEnd,
+  statusLineText,
   stepHref,
   stepStates,
   type JobRowForSteps,
-  type JobView,
+  type MaterialCounts,
   type StepState,
 } from "../steps";
 
@@ -36,16 +39,13 @@ import {
 // rows). No polling: if the subscription fails, a line asks for a reload.
 // It lists the job's planned_steps (Story 2.3); each finished step gets an
 // "Åpne" link to its material page. On completed/failed it refreshes the
-// page so the server-rendered state is current. One
+// page so the server-rendered state is current. A completed job that
+// planned quiz shows "Ferdig! Du har N kort og M spørsmål klare." with the
+// counts the server read after completion (Story 2.4); until they arrive
+// (the refresh), the generic text is shown and announced, and the counts are
+// announced once they come. One
 // polite live region, rendered while empty, announces finished steps and the
 // end of the job; there is no other live region for job state.
-
-const STATUS_TEXT: Record<JobView["status"], string> = {
-  queued: "Studiemateriellet står i kø.",
-  running: "Studiemateriellet lages nå.",
-  completed: "Studiemateriellet er klart.",
-  failed: "Det gikk ikke å lage studiemateriellet.",
-};
 
 /** A queued/running job is checked for staleness on the local clock. */
 const CLOCK_TICK_MS = 30_000;
@@ -73,10 +73,13 @@ export function JobProgress({
   job,
   documentId,
   serverNow,
+  counts = null,
 }: {
   job: JobRow;
   documentId: string;
   serverNow: number;
+  /** Flashcard and question counts, read by the server for a completed job. */
+  counts?: MaterialCounts | null;
 }) {
   const router = useRouter();
   const headingId = useId();
@@ -102,6 +105,10 @@ export function JobProgress({
 
   const view = stepStates(row, new Date(now));
   const previous = useRef(view);
+  const completion = completionText(row.planned_steps, counts);
+  // The completion text announced when the job completed while this page
+  // was open (null otherwise), so the counts can follow the refresh.
+  const announcedCompletion = useRef<string | null>(null);
   const active = view.status === "queued" || view.status === "running";
 
   // Live updates of this job row.
@@ -179,18 +186,39 @@ export function JobProgress({
     return () => clearTimeout(state.timer);
   }, []);
 
+  const announce = useCallback((text: string) => {
+    clearTimeout(pending.current.timer);
+    setAnnouncement("");
+    pending.current.timer = setTimeout(() => setAnnouncement(text), ANNOUNCE_DELAY_MS);
+  }, []);
+
   // Announce changes once; refresh the page when the job ends.
   useEffect(() => {
     const before = previous.current;
     previous.current = view;
-    const text = announcementFor(before, view);
-    if (text) {
-      clearTimeout(pending.current.timer);
-      setAnnouncement("");
-      pending.current.timer = setTimeout(() => setAnnouncement(text), ANNOUNCE_DELAY_MS);
+    const text = announcementFor(before, view, completion);
+    if (text) announce(text);
+    if (before.status !== "completed" && view.status === "completed") {
+      announcedCompletion.current = completion;
     }
     if (shouldRefreshOnEnd(before, view)) router.refresh();
-  }, [view, router]);
+  }, [view, router, completion, announce]);
+
+  // The counts arrive with the refresh after the job completed: announce
+  // them once, if the generic text was announced before (completionFollowUp).
+  const plannedSteps = row.planned_steps;
+  useEffect(() => {
+    const text = completionFollowUp(
+      announcedCompletion.current,
+      view.status,
+      plannedSteps,
+      counts,
+    );
+    if (text) {
+      announcedCompletion.current = text;
+      announce(text);
+    }
+  }, [plannedSteps, counts, view.status, announce]);
 
   const retry = async () => {
     if (busy.current) return;
@@ -218,7 +246,9 @@ export function JobProgress({
       <h2 id={headingId} className="text-base font-medium">
         Fremdrift
       </h2>
-      <p className="font-medium">{STATUS_TEXT[view.status]}</p>
+      <p className="font-medium">
+        {statusLineText(view.status, row.planned_steps, counts)}
+      </p>
       <ul className="flex flex-col gap-1">
         {view.steps.map((step) => {
           const href = step.state === "done" ? stepHref(documentId, step.step) : null;

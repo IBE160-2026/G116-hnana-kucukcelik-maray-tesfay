@@ -7,6 +7,7 @@ import {
   STEP_LABELS,
   formState,
   getLatestJob,
+  getMaterialCounts,
   listMaterialKinds,
   stepHref,
 } from "@/features/generation";
@@ -35,12 +36,27 @@ async function DocumentContent({ params }: { params: Params }) {
   if (error || !data?.claims) {
     redirect("/auth/login");
   }
+  const userId = data.claims.sub;
 
   const document = await getDocument(supabase, documentId);
   if (!document) notFound();
 
-  const [job, kinds] = await Promise.all([
-    getLatestJob(supabase, document.id),
+  // The completion message's counts (Story 2.4): read only once a job that
+  // planned quiz has completed, so they are never shown for a running job,
+  // and only for that job's rows. null on a failed read (the generic text
+  // is shown then).
+  const [{ job, counts }, kinds] = await Promise.all([
+    getLatestJob(supabase, document.id).then(async (job) => ({
+      job,
+      counts:
+        job && job.status === "completed" && job.planned_steps.includes("quiz")
+          ? await getMaterialCounts(supabase, {
+              documentId: document.id,
+              jobId: job.id,
+              userId,
+            })
+          : null,
+    })),
     listMaterialKinds(supabase, document.id),
   ]);
   const now = new Date();
@@ -73,6 +89,7 @@ async function DocumentContent({ params }: { params: Params }) {
               job={job}
               documentId={document.id}
               serverNow={now.getTime()}
+              counts={counts}
             />
           )}
           {form.showForm && (

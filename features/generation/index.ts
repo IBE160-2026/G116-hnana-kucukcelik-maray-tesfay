@@ -4,6 +4,7 @@
 export { retryGeneration, startGeneration } from "./actions";
 export {
   getLatestJob,
+  getMaterialCounts,
   listFlashcards,
   listKeyConcepts,
   listMaterialKinds,
@@ -30,7 +31,13 @@ export {
   stepHref,
   stepStates,
 } from "./steps";
-export type { GenerationStep, JobView, MaterialStep, StepState } from "./steps";
+export type {
+  GenerationStep,
+  JobView,
+  MaterialCounts,
+  MaterialStep,
+  StepState,
+} from "./steps";
 export { SummaryList } from "./components/summary-list";
 export { KeyConceptList } from "./components/key-concept-list";
 export { FlashcardList } from "./components/flashcard-list";

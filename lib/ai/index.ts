@@ -16,6 +16,8 @@ export {
 export type { KeyConceptRow, KeyConceptsInput, KeyConceptsResult } from "./key-concepts";
 export { flashcardRange, generateFlashcards } from "./flashcards";
 export type { FlashcardRow, FlashcardsInput, FlashcardsResult } from "./flashcards";
+export { generateQuiz, mcShareWithin, questionRange } from "./quiz";
+export type { QuestionRow, QuizInput, QuizResult } from "./quiz";
 export type { AiFailureReason, AiOutcome } from "./errors";
 export {
   DETAIL_LEVELS,
