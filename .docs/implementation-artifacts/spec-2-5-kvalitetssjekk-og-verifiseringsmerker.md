@@ -2,7 +2,7 @@
 title: 'Story 2.5: Kvalitetssjekk og verifiseringsmerker'
 type: 'feature'
 created: '2026-11-15'
-status: 'approved'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'fe70093f72c6f77a75bf81d6c256cbc7a5255f22'
