@@ -22,6 +22,7 @@ import {
 } from "@/features/documents/limits";
 import { listDocuments } from "@/features/documents/queries";
 import { registerDocumentWith } from "@/features/documents/register";
+import { createSourceSignedUrlWith } from "@/features/documents/source-url";
 import {
   makeNumberedPdf,
   makeScannedPdf,
@@ -447,6 +448,42 @@ describe("documents: user B against user A's data", () => {
 
     const list = await listDocuments(userA.client, courseA.id);
     expect(list.find((d) => d.id === documentIdA)?.status).toBe("ready");
+  });
+});
+
+describe("documents: source view signed URL (Story 2.6)", () => {
+  // The source view's createSourceSignedUrl logic with real sessions: the
+  // existing documents_owner_select policy lets A sign A's own PDF and
+  // refuses B and anon (Decision 3, no new policy).
+  it("A's own session gets a working signed URL for A's PDF", async () => {
+    const result = await createSourceSignedUrlWith(userA.client, documentIdA);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const response = await fetch(result.data.url);
+    expect(response.status).toBe(200);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
+  });
+
+  it("B's session cannot create a signed URL for A's Document", async () => {
+    expect(await createSourceSignedUrlWith(userB.client, documentIdA)).toEqual({
+      ok: false,
+      error: MESSAGE_DOCUMENT_NOT_FOUND,
+    });
+    // Straight against Storage too: the policy refuses to sign A's object.
+    const direct = await userB.client.storage.from(BUCKET).createSignedUrl(pathA, 60);
+    expect(direct.data).toBeNull();
+    expect(direct.error).not.toBeNull();
+  });
+
+  it("without a session there is no signed URL", async () => {
+    expect(await createSourceSignedUrlWith(userClient(), documentIdA)).toEqual({
+      ok: false,
+      error: MESSAGE_SESSION_GONE,
+    });
+    const direct = await userClient().storage.from(BUCKET).createSignedUrl(pathA, 60);
+    expect(direct.data).toBeNull();
+    expect(direct.error).not.toBeNull();
   });
 });
 

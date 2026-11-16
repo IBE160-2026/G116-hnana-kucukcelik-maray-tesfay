@@ -14,3 +14,8 @@ export {
   UnverifiedReason,
   itemCardClass,
 } from "./components/unverified-reason";
+// Story 2.6: the source chip and the source view (FR18, UX-DR5–UX-DR7).
+export { ItemSourceChip, SourceChip } from "./components/source-chip";
+export { SourceViewProvider } from "./components/source-view";
+export { sourceDocumentOf } from "./source-document";
+export type { SourceDocument } from "./source-document";

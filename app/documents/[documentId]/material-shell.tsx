@@ -1,5 +1,6 @@
 import { AppHeader } from "@/components/app-header";
 import { getDocument, type DocumentDetails } from "@/features/documents";
+import { SourceViewProvider, sourceDocumentOf } from "@/features/material";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -9,10 +10,15 @@ import { Suspense, type ReactNode } from "react";
 // /nokkelbegreper, /flashcards): the app header, a back link to the
 // Document and a heading. Unknown, foreign (RLS hides them) and malformed
 // ids all end in notFound(). Not a route file (no special name).
+// Story 2.6: the centred list sits inside the page's SourceViewProvider,
+// which on >= lg replaces it with a full-width split view while the source
+// view is open (Decision 7), and on < lg opens a Sheet over it.
 
 export type MaterialParams = Promise<{ documentId: string }>;
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+const SECTION_CLASS = "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-10";
 
 async function MaterialContent({
   params,
@@ -35,19 +41,21 @@ async function MaterialContent({
   const content = await render(supabase, document);
 
   return (
-    <>
-      <Link
-        href={`/documents/${document.id}`}
-        className="text-sm underline-offset-4 hover:underline"
-      >
-        Tilbake til dokumentet
-      </Link>
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold">{title}</h1>
-        <p className="break-words text-sm text-muted-foreground">{document.file_name}</p>
-      </div>
-      {content}
-    </>
+    <SourceViewProvider document={sourceDocumentOf(document)} title={title}>
+      <section className={SECTION_CLASS}>
+        <Link
+          href={`/documents/${document.id}`}
+          className="text-sm underline-offset-4 hover:underline"
+        >
+          Tilbake til dokumentet
+        </Link>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold">{title}</h1>
+          <p className="break-words text-sm text-muted-foreground">{document.file_name}</p>
+        </div>
+        {content}
+      </section>
+    </SourceViewProvider>
   );
 }
 
@@ -59,11 +67,15 @@ export function MaterialShell(props: {
   return (
     <main className="min-h-svh flex flex-col">
       <AppHeader />
-      <section className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-10">
-        <Suspense fallback={<p className="text-muted-foreground">Laster …</p>}>
-          <MaterialContent {...props} />
-        </Suspense>
-      </section>
+      <Suspense
+        fallback={
+          <section className={SECTION_CLASS}>
+            <p className="text-muted-foreground">Laster …</p>
+          </section>
+        }
+      >
+        <MaterialContent {...props} />
+      </Suspense>
     </main>
   );
 }

@@ -1,7 +1,9 @@
 // Public surface of features/documents. Other code imports only from here.
 
 export { registerDocument, deleteDocument } from "./actions";
-export { getDocument, listDocuments } from "./queries";
+export { getDocument, getDocumentPageText, listDocuments } from "./queries";
+// Story 2.6: the source view's signed URL (user-session client only).
+export { createSourceSignedUrl } from "./source-view-actions";
 export type { DocumentDetails } from "./queries";
 // For deleteCourse (features/courses): the Course's Storage keys are read
 // before the Course row is deleted, removed after it, then the cleanup runs.

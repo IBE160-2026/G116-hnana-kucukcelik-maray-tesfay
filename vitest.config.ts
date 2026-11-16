@@ -8,7 +8,9 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    // DOM tests (.tsx) opt in to jsdom per file with
+    // `// @vitest-environment jsdom`; the default stays node.
+    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
     // Load .env.local (and friends) into process.env for the tests.
     // The empty prefix loads every variable, not just VITE_*.
     env: loadEnv(mode, process.cwd(), ""),

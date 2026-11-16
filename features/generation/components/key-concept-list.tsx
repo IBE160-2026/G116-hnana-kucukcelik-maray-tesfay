@@ -1,6 +1,11 @@
-import { UnverifiedReason, VerificationBadge, itemCardClass } from "@/features/material";
+import {
+  ItemSourceChip,
+  UnverifiedReason,
+  VerificationBadge,
+  itemCardClass,
+} from "@/features/material";
+import type { ReactNode } from "react";
 import type { KeyConceptView } from "../queries";
-import { formatPages } from "./summary-list";
 
 // The Document's Key Concepts (on /documents/[id]/nokkelbegreper), in
 // stored order (first appearance in the Document), each with its source
@@ -8,9 +13,13 @@ import { formatPages } from "./summary-list";
 // the page references are UI text (nb). Story 2.5: each concept sits in a
 // small bordered card with its verification badge top-right and, when
 // unverified, the reason under the definition and the amber left border.
-// The badges show the state at page load (decision 3).
+// The badges show the state at page load (decision 3). Story 2.6: the
+// source pages are a SourceChip at the bottom of the card, which opens the
+// source view with this card pinned next to the page (Decision 7).
 
 export const EMPTY_KEY_CONCEPTS = "Ingen nøkkelbegreper ennå.";
+
+const CARD_LAYOUT = "grid grid-cols-[1fr_auto] gap-x-3 gap-y-1";
 
 export function KeyConceptList({ concepts }: { concepts: KeyConceptView[] }) {
   if (concepts.length === 0) {
@@ -19,39 +28,56 @@ export function KeyConceptList({ concepts }: { concepts: KeyConceptView[] }) {
   return (
     <dl className="flex flex-col gap-3">
       {concepts.map((concept) => {
-        const unverified = concept.verificationStatus === "unverified";
+        const cardClass = itemCardClass(concept.verificationStatus === "unverified", CARD_LAYOUT);
+        // Pinned on its own, the card is a <dl> of its own (valid dt/dd).
+        const pinned = (
+          <dl className={cardClass}>
+            <KeyConceptContent
+              concept={concept}
+              chip={<ItemSourceChip sourcePages={concept.sourcePages} />}
+            />
+          </dl>
+        );
         return (
           // A grid keeps dt/dd direct children of the group (valid <dl>):
-          // the term and the badge on the first row, then the definition
-          // and the reason across the card.
-          <div
-            key={concept.id}
-            className={itemCardClass(unverified, "grid grid-cols-[1fr_auto] gap-x-3 gap-y-1")}
-          >
-            <dt className="font-medium" lang={concept.lang}>
-              {concept.term}
-            </dt>
-            <dd>
-              <VerificationBadge
-                status={concept.verificationStatus}
-                jobEnded={concept.jobEnded}
-                editedByUser={concept.editedByUser}
-              />
-            </dd>
-            <dd className="col-span-2">
-              <span lang={concept.lang}>{concept.definition}</span>{" "}
-              <span className="text-sm text-muted-foreground" lang="nb">
-                ({formatPages(concept.sourcePages)})
-              </span>
-            </dd>
-            {unverified && concept.unverifiedReason && (
-              <dd className="col-span-2">
-                <UnverifiedReason reason={concept.unverifiedReason} lang={concept.lang} />
-              </dd>
-            )}
+          // the term and the badge on the first row, then the definition,
+          // the reason and the source chip across the card.
+          <div key={concept.id} className={cardClass}>
+            <KeyConceptContent
+              concept={concept}
+              chip={<ItemSourceChip sourcePages={concept.sourcePages} item={pinned} />}
+            />
           </div>
         );
       })}
     </dl>
+  );
+}
+
+/** One concept's dt/dd content: term, badge, definition, reason, chip. */
+function KeyConceptContent({ concept, chip }: { concept: KeyConceptView; chip: ReactNode }) {
+  const unverified = concept.verificationStatus === "unverified";
+  return (
+    <>
+      <dt className="font-medium" lang={concept.lang}>
+        {concept.term}
+      </dt>
+      <dd>
+        <VerificationBadge
+          status={concept.verificationStatus}
+          jobEnded={concept.jobEnded}
+          editedByUser={concept.editedByUser}
+        />
+      </dd>
+      <dd className="col-span-2" lang={concept.lang}>
+        {concept.definition}
+      </dd>
+      {unverified && concept.unverifiedReason && (
+        <dd className="col-span-2">
+          <UnverifiedReason reason={concept.unverifiedReason} lang={concept.lang} />
+        </dd>
+      )}
+      <dd className="col-span-2">{chip}</dd>
+    </>
   );
 }

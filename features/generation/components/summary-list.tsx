@@ -1,5 +1,11 @@
-import { UnverifiedReason, VerificationBadge, itemCardClass } from "@/features/material";
-import type { SummarySectionView } from "../queries";
+import {
+  ItemSourceChip,
+  UnverifiedReason,
+  VerificationBadge,
+  itemCardClass,
+} from "@/features/material";
+import type { ReactNode } from "react";
+import type { ContentLanguage, SummaryPointView, SummarySectionView } from "../queries";
 
 // The Document's summaries (on /documents/[id]/sammendrag), grouped by
 // Section, each point with its source pages ("s. N"). Text is in the
@@ -8,6 +14,9 @@ import type { SummarySectionView } from "../queries";
 // in a small bordered card with its verification badge top-right and, when
 // unverified, the reason under the text and the amber left border. The
 // badges show the state at page load (no live refresh here, decision 3).
+// Story 2.6: the source pages are a SourceChip at the bottom of the card,
+// which opens the source view with this card pinned next to the page
+// (Decision 7); the pinned copy's own chip only switches the page.
 
 export const EMPTY_SUMMARIES = "Ingen sammendrag ennå.";
 
@@ -36,25 +45,26 @@ export function SummaryList({ sections }: { sections: SummarySectionView[] }) {
           </h2>
           <ul className="flex flex-col gap-2">
             {section.points.map((point) => {
-              const unverified = point.verificationStatus === "unverified";
+              const cardClass = itemCardClass(
+                point.verificationStatus === "unverified",
+                "flex flex-col gap-2 p-3",
+              );
+              const pinned = (
+                <div lang={section.lang} className={cardClass}>
+                  <SummaryPointContent
+                    point={point}
+                    lang={section.lang}
+                    chip={<ItemSourceChip sourcePages={point.sourcePages} />}
+                  />
+                </div>
+              );
               return (
-                <li key={point.id} className={itemCardClass(unverified, "flex flex-col gap-2 p-3")}>
-                  <div className="flex items-start justify-between gap-3">
-                    <p>
-                      {point.text}{" "}
-                      <span className="text-sm text-muted-foreground" lang="nb">
-                        ({formatPages(point.sourcePages)})
-                      </span>
-                    </p>
-                    <VerificationBadge
-                      status={point.verificationStatus}
-                      jobEnded={point.jobEnded}
-                      editedByUser={point.editedByUser}
-                    />
-                  </div>
-                  {unverified && point.unverifiedReason && (
-                    <UnverifiedReason reason={point.unverifiedReason} lang={section.lang} />
-                  )}
+                <li key={point.id} className={cardClass}>
+                  <SummaryPointContent
+                    point={point}
+                    lang={section.lang}
+                    chip={<ItemSourceChip sourcePages={point.sourcePages} item={pinned} />}
+                  />
                 </li>
               );
             })}
@@ -62,5 +72,34 @@ export function SummaryList({ sections }: { sections: SummarySectionView[] }) {
         </article>
       ))}
     </div>
+  );
+}
+
+/** One point's card content: text, badge, reason and source chip. */
+function SummaryPointContent({
+  point,
+  lang,
+  chip,
+}: {
+  point: SummaryPointView;
+  lang: ContentLanguage;
+  chip: ReactNode;
+}) {
+  const unverified = point.verificationStatus === "unverified";
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <p>{point.text}</p>
+        <VerificationBadge
+          status={point.verificationStatus}
+          jobEnded={point.jobEnded}
+          editedByUser={point.editedByUser}
+        />
+      </div>
+      {unverified && point.unverifiedReason && (
+        <UnverifiedReason reason={point.unverifiedReason} lang={lang} />
+      )}
+      {chip}
+    </>
   );
 }
