@@ -45,4 +45,4 @@ export type {
 } from "./steps";
 export { SummaryList } from "./components/summary-list";
 export { KeyConceptList } from "./components/key-concept-list";
-export { FlashcardList } from "./components/flashcard-list";
+export { EMPTY_FLASHCARDS, FlashcardList } from "./components/flashcard-list";

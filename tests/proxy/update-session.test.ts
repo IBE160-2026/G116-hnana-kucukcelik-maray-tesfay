@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { updateSession } from "@/lib/supabase/proxy";
+import { ACTION_SESSION_EXPIRED } from "@/lib/supabase/session-expired";
 import {
   deleteTestUsers,
   signUpRandomUser,
@@ -9,7 +10,10 @@ import {
 } from "../helpers/supabase";
 
 // Matrix row "Logged out": without a session cookie, protected routes
-// redirect to /auth/login; the landing page and auth pages stay public.
+// redirect to /auth/login; the landing page and auth pages stay public. A
+// Server Action call (POST with Next-Action) without a session is refused
+// with 401 text/plain ACTION_SESSION_EXPIRED instead (Story 3.1), so the
+// client can tell an expired session apart; pages still redirect.
 
 const BASE = "http://localhost:3000";
 
@@ -18,13 +22,30 @@ async function run(path: string, cookie?: string) {
   return updateSession(new NextRequest(new URL(path, BASE), { headers }));
 }
 
+/** A Server Action call as the Next.js client sends it (POST, Next-Action). */
+async function runAction(path: string, cookie?: string, method = "POST") {
+  const headers: Record<string, string> = {
+    "next-action": "606151edfa4fff4625575059c44e9502e411aba3f4",
+    accept: "text/x-component",
+    "content-type": "text/plain;charset=UTF-8",
+  };
+  if (cookie) headers.cookie = cookie;
+  return updateSession(
+    new NextRequest(new URL(path, BASE), {
+      method,
+      headers,
+      body: method === "POST" ? JSON.stringify(["00000000-0000-4000-8000-000000000001", "knew"]) : undefined,
+    }),
+  );
+}
+
 function redirectTarget(res: Response): string | null {
   const location = res.headers.get("location");
   return location ? new URL(location).pathname : null;
 }
 
 describe("updateSession without a session", () => {
-  it.each(["/courses", "/courses/123", "/protected"])(
+  it.each(["/courses", "/courses/123", "/protected", "/documents/x/repetisjon"])(
     "redirects %s to /auth/login",
     async (path) => {
       const res = await run(path);
@@ -45,6 +66,26 @@ describe("updateSession without a session", () => {
   it("does not treat look-alike paths such as /authx as public", async () => {
     const res = await run("/authx");
     expect(redirectTarget(res)).toBe("/auth/login");
+  });
+
+  it("refuses a Server Action call with 401 text/plain ACTION_SESSION_EXPIRED, no redirect", async () => {
+    const res = await runAction("/documents/x/repetisjon");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("location")).toBeNull();
+    // The Next.js client turns exactly this into Error(body).
+    expect(res.headers.get("content-type")).toBe("text/plain");
+    expect(await res.text()).toBe(ACTION_SESSION_EXPIRED);
+  });
+
+  it("still redirects a page request carrying the header, and a POST without it", async () => {
+    expect(redirectTarget(await runAction("/documents/x/repetisjon", undefined, "GET"))).toBe(
+      "/auth/login",
+    );
+    const post = await updateSession(
+      new NextRequest(new URL("/documents/x/repetisjon", BASE), { method: "POST", body: "x" }),
+    );
+    expect(post.status).toBe(307);
+    expect(redirectTarget(post)).toBe("/auth/login");
   });
 });
 
@@ -92,6 +133,12 @@ describe("updateSession with a session", () => {
 
   it("does not redirect /courses for a logged-in user", async () => {
     const res = await run("/courses", cookieHeader);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.status).toBe(200);
+  });
+
+  it("lets a logged-in user's Server Action call through", async () => {
+    const res = await runAction("/documents/x/repetisjon", cookieHeader);
     expect(res.headers.get("location")).toBeNull();
     expect(res.status).toBe(200);
   });
