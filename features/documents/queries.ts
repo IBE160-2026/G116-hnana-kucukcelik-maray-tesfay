@@ -81,3 +81,28 @@ export async function getDocument(
       : toStatus(data.status),
   };
 }
+
+/**
+ * The stored text of one page (PDF page or .txt/.md segment) of a Document,
+ * for the source view (Story 2.6, AD-5: any text shown comes from
+ * `document_pages`, never from the file). "" for a page with no text; null
+ * for an unknown, foreign (RLS) or malformed id or a page that does not
+ * exist. Throws on a database error. Used from the browser with the
+ * browser's user-session client.
+ */
+export async function getDocumentPageText(
+  client: DocumentsClient,
+  documentId: string,
+  pageNumber: number,
+): Promise<string | null> {
+  if (!uuidSchema.safeParse(documentId).success) return null;
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) return null;
+  const { data, error } = await client
+    .from("document_pages")
+    .select("text")
+    .eq("document_id", documentId)
+    .eq("page_number", pageNumber)
+    .maybeSingle();
+  if (error) throw new Error(`getDocumentPageText failed: ${error.code}`);
+  return data ? data.text : null;
+}
