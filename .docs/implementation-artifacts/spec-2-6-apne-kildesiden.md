@@ -2,7 +2,7 @@
 title: 'Story 2.6: Åpne kildesiden'
 type: 'feature'
 created: '2026-11-16'
-status: 'approved'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '4f06c3ef2525e942a2ba339b877f727da3a3152a'
