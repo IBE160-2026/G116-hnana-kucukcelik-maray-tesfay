@@ -2,7 +2,7 @@
 title: 'Story 3.1: Repetere flashcards for et dokument'
 type: 'feature'
 created: '2026-11-16'
-status: 'approved'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '2568bc9a9b1d6f417248e134928ede781a31797d'
