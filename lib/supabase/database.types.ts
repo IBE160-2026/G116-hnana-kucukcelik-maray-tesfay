@@ -170,6 +170,38 @@ export type Database = {
           },
         ]
       }
+      flashcard_marks: {
+        Row: {
+          flashcard_id: string
+          id: string
+          mark: string
+          marked_at: string
+          user_id: string
+        }
+        Insert: {
+          flashcard_id: string
+          id?: string
+          mark: string
+          marked_at?: string
+          user_id: string
+        }
+        Update: {
+          flashcard_id?: string
+          id?: string
+          mark?: string
+          marked_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "flashcard_marks_flashcard_owner_fkey"
+            columns: ["flashcard_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "flashcards"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       flashcards: {
         Row: {
           back: string

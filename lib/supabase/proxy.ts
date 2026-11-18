@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { ACTION_SESSION_EXPIRED } from "./session-expired";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -46,6 +47,17 @@ export async function updateSession(request: NextRequest) {
   const isPublic = path === "/" || path === "/auth" || path.startsWith("/auth/");
 
   if (!user && !isPublic) {
+    // A Server Action call (POST with the Next-Action header) is refused
+    // too, but with 401 text/plain instead of a redirect that fetch would
+    // follow: the Next.js client then rejects the call with an Error whose
+    // message is ACTION_SESSION_EXPIRED, so the UI can ask the student to
+    // log in again (lib/supabase/session-expired.ts). Pages still redirect.
+    if (request.method === "POST" && request.headers.has("next-action")) {
+      return new NextResponse(ACTION_SESSION_EXPIRED, {
+        status: 401,
+        headers: { "content-type": "text/plain" },
+      });
+    }
     // no user, potentially respond by redirecting the user to the login page
     const url = request.nextUrl.clone();
     url.pathname = "/auth/login";
