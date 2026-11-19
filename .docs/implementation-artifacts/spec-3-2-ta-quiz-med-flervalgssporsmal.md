@@ -2,7 +2,7 @@
 title: 'Story 3.2: Ta quiz med flervalgsspørsmål'
 type: 'feature'
 created: '2026-11-18'
-status: 'draft'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '11453c4'
@@ -277,4 +277,8 @@ _Dev-agentens korrekthets-funn fra v1 → v2 er innarbeidet direkte i teksten ov
 
 ## Verifisering
 
-_(fylles inn etter implementasjon: testresultater, manuell nettlestertesting, prod-verifisering — som i tidligere stories.)_
+- **Automatiske tester (2026-11-19, etter patch-runden):** 54 filer / 1000 tester grønne (enhet, jsdom, struktur/caching-skanning over `app/`, `features/`, `lib/`, `components/`, proxy, og isolasjonstester mot dev med to ekte brukere), `tsc` 0, lint 0, `npm run build` grønn med quiz-ruten som ◐ Partial Prerender.
+- **Pre-implementasjon på dev (2026-11-18):** migrasjonen verifisert direkte med to midlertidige testbrukere, 23/23 (dom og fasit, avslutning, feilkoder, idempotens, lås/kappløp, `weak_points`, kryssbruker/anon, kaskader).
+- **Nettleser-smoketest (headless Edge, prod-bygg mot dev):** 2026-11-18 52/52 (Ta quiz vist/skjult, fokus, tilbakemeldingens rekkefølge med Neste sist, merker, tastatur 1–4 og modifikatorer, uverifisert merke/begrunnelse, kildevisning delt skjerm og Sheet, ekte proxy-401 `session_expired`, reload-gjenoppbygging, score-skjerm, ingen grønn/rød i lyst/mørkt tema). 2026-11-19 målrettet sjekk av patch-runden: E1/V5 (10 s-linje, 20 s-feil med "Last siden på nytt" ved siden av "Svar", Server Action-køen bekreftet — se Implementasjonsnotater), E2 (tilbake til et fullført forsøk viser score-skjermen) og E6 (tom liste viser kun "Ingen flervalgsspørsmål ennå." og "Tilbake til dokumentet") — i tråd med spec v2.3.
+- **Tre-reviewer-runde (2026-11-19):** Blind Hunter, Edge Case Hunter og Verification Gap; 17 triage-rader, 14 patchet og 3 avgjort som menneskelig beslutning og innarbeidet (spec v2.3); ingen tilgangskontroll-defekt.
+- **Prod (2026-11-19):** migrasjonen `20261118171725_quiz_attempts.sql` pushet etter dry-run (prod 19/19), merge `fa5c8de` deployet på Vercel (status success). Live verifisert av bruker i prod: "Ta quiz"-knappen vises, spørsmål besvares med umiddelbar riktig/feil-tilbakemelding, forklaring, verifiseringsmerke og kildehenvisning, og reload/tilbakenavigering til et fullført forsøk viser score-skjermen direkte ("1 av 4", "Quizen er ferdig.", "Tilbake til kurset").
