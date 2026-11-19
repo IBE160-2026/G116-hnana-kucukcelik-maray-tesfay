@@ -5,6 +5,7 @@ import {
   GenerationForm,
   JobProgress,
   STEP_LABELS,
+  countMultipleChoiceQuestions,
   formState,
   getGroundingSummary,
   getLatestJob,
@@ -12,6 +13,7 @@ import {
   listMaterialKinds,
   stepHref,
 } from "@/features/generation";
+import { StartQuizItem } from "@/features/quiz";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -49,7 +51,9 @@ async function DocumentContent({ params }: { params: Params }) {
   // unverified count for the combined sentence (null when the language gate
   // skipped grounding). null on a failed read (the text without it is shown
   // then).
-  const [{ job, counts, grounding }, kinds] = await Promise.all([
+  // "Ta quiz" (Story 3.2, Decision 3) depends only on whether the Document
+  // has multiple-choice Questions now, not on the job-driven material kinds.
+  const [{ job, counts, grounding }, kinds, quizQuestionCount] = await Promise.all([
     getLatestJob(supabase, document.id).then(async (job) => {
       const final =
         job !== null &&
@@ -66,6 +70,7 @@ async function DocumentContent({ params }: { params: Params }) {
       return { job, counts, grounding };
     }),
     listMaterialKinds(supabase, document.id),
+    countMultipleChoiceQuestions(supabase, document.id),
   ]);
   const now = new Date();
   const form = formState(document, job, now);
@@ -116,7 +121,7 @@ async function DocumentContent({ params }: { params: Params }) {
         </>
       )}
 
-      {kinds.length > 0 && (
+      {(kinds.length > 0 || quizQuestionCount > 0) && (
         <nav aria-labelledby="material-heading" className="flex flex-col gap-2 text-sm">
           <h2 id="material-heading" className="text-base font-medium">
             Studiemateriell
@@ -134,6 +139,7 @@ async function DocumentContent({ params }: { params: Params }) {
                 )
               );
             })}
+            <StartQuizItem documentId={document.id} questionCount={quizQuestionCount} />
           </ul>
         </nav>
       )}

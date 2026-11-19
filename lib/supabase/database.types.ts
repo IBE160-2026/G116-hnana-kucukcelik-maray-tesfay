@@ -399,6 +399,48 @@ export type Database = {
         }
         Relationships: []
       }
+      question_answers: {
+        Row: {
+          answered_at: string
+          attempt_id: string
+          chosen_option: number | null
+          question_id: string
+          user_id: string
+          verdict: string
+        }
+        Insert: {
+          answered_at?: string
+          attempt_id: string
+          chosen_option?: number | null
+          question_id: string
+          user_id: string
+          verdict: string
+        }
+        Update: {
+          answered_at?: string
+          attempt_id?: string
+          chosen_option?: number | null
+          question_id?: string
+          user_id?: string
+          verdict?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_answers_attempt_fkey"
+            columns: ["attempt_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "quiz_attempts"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "question_answers_question_fkey"
+            columns: ["question_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       questions: {
         Row: {
           correct_option: number | null
@@ -468,6 +510,57 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "generation_jobs"
             referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      quiz_attempts: {
+        Row: {
+          course_id: string
+          document_id: string | null
+          finished_at: string | null
+          id: string
+          score: number | null
+          started_at: string
+          total: number | null
+          user_id: string
+          weak_point_count_after: number | null
+        }
+        Insert: {
+          course_id: string
+          document_id?: string | null
+          finished_at?: string | null
+          id?: string
+          score?: number | null
+          started_at?: string
+          total?: number | null
+          user_id: string
+          weak_point_count_after?: number | null
+        }
+        Update: {
+          course_id?: string
+          document_id?: string | null
+          finished_at?: string | null
+          id?: string
+          score?: number | null
+          started_at?: string
+          total?: number | null
+          user_id?: string
+          weak_point_count_after?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quiz_attempts_course_fkey"
+            columns: ["course_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "quiz_attempts_document_fkey"
+            columns: ["document_id", "course_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id", "course_id", "user_id"]
           },
         ]
       }
@@ -542,9 +635,43 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      weak_points: {
+        Row: {
+          answered_at: string | null
+          attempt_id: string | null
+          course_id: string | null
+          document_id: string | null
+          question_id: string | null
+          user_id: string | null
+          verdict: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_answers_attempt_fkey"
+            columns: ["attempt_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "quiz_attempts"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "question_answers_question_fkey"
+            columns: ["question_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
     }
     Functions: {
+      answer_question: {
+        Args: {
+          p_attempt_id: string
+          p_chosen_option: number
+          p_question_id: string
+        }
+        Returns: Json
+      }
       replace_material: {
         Args: { job_id: string; kind: string; rows: Json }
         Returns: undefined
