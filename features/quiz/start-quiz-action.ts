@@ -3,7 +3,7 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { getDocument } from "@/features/documents";
-import { countMultipleChoiceQuestions } from "@/features/generation";
+import { countQuizQuestions } from "@/features/generation";
 import { createClient } from "@/lib/supabase/server";
 import {
   MESSAGE_GENERIC,
@@ -17,8 +17,9 @@ import {
 // then navigates to /documents/[documentId]/quiz/[attemptId]. course_id
 // always comes from the Document (getDocument), never from the client; the
 // composite FK (document_id, course_id, user_id) refuses any mismatch
-// anyway. A Document without multiple-choice Questions is refused without
-// creating anything (the button is hidden then too). Only the columns the
+// anyway. A Document without Questions of either type (multiple choice or
+// short answer, Story 3.3) is refused without creating anything (the button
+// is hidden then too). Only the columns the
 // authenticated role may insert are sent (user_id, course_id, document_id).
 // Every click creates a new attempt; earlier ones are left as they are.
 // Never throws to the client except redirect(), which is called outside the
@@ -43,7 +44,7 @@ export async function startQuiz(documentId: string): Promise<StartQuizResult> {
 
     const document = await getDocument(client, documentId);
     if (!document) return { ok: false, error: MESSAGE_START_DOCUMENT_NOT_FOUND };
-    if ((await countMultipleChoiceQuestions(client, document.id)) === 0) {
+    if ((await countQuizQuestions(client, document.id)) === 0) {
       return { ok: false, error: MESSAGE_START_NO_QUESTIONS };
     }
 

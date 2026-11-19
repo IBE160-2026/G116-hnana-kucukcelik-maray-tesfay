@@ -98,3 +98,45 @@ describe("answer error classification", () => {
     expect(failureKindOf(MESSAGE_START_DOCUMENT_NOT_FOUND)).toBe("retry");
   });
 });
+
+describe("Story 3.3: the short-answer texts and the capped class", () => {
+  it("the exact Norwegian texts", async () => {
+    const m = await import("@/features/quiz/messages");
+    expect(m.EMPTY_QUIZ).toBe("Ingen spørsmål ennå.");
+    expect(m.MESSAGE_START_NO_QUESTIONS).toBe("Dokumentet har ingen spørsmål ennå.");
+    expect(m.MESSAGE_FEEDBACK_CAPPED).toBe("Du har brukt dagens 200 tilbakemeldinger. Prøv igjen i morgen.");
+    expect(m.MESSAGE_EVALUATION_FAILED).toBe("Kunne ikke vurdere svaret ditt. Prøv igjen, eller hopp over.");
+    expect(m.QUIZ_TEXT.evaluating).toBe("Vurderer svaret ditt …");
+    expect(m.QUIZ_TEXT.slow).toBe("Dette tar litt lenger tid enn vanlig.");
+    expect(m.QUIZ_TEXT.skip).toBe("Hopp over");
+    expect(m.QUIZ_TEXT.noneAnswered).toBe("Ingen spørsmål ble besvart i dette forsøket.");
+    expect(m.VERDICT_TEXT.partly_correct).toBe("Delvis riktig");
+  });
+
+  it("capped is its own class; a failed evaluation is a retry", async () => {
+    const m = await import("@/features/quiz/messages");
+    expect(failureKindOf(m.MESSAGE_FEEDBACK_CAPPED)).toBe("capped");
+    expect(failureKindOf(m.MESSAGE_EVALUATION_FAILED)).toBe("retry");
+  });
+
+  it("the cap is 200 per Oslo day and a short answer at most 4000 characters", async () => {
+    const cap = await import("@/features/quiz/cap");
+    expect(cap.DAILY_FEEDBACK_CAP).toBe(200);
+    expect(cap.ANSWER_MAX_LENGTH).toBe(4000);
+    expect(cap.feedbackCapReached(199)).toBe(false);
+    expect(cap.feedbackCapReached(200)).toBe(true);
+  });
+
+  it("a skipped Question counts as handled for the first unhandled one", () => {
+    expect(firstUnanswered(["m1", "s1", "s2"], new Set(["m1", "s1"]))).toBe("s2");
+    expect(questionNumber(["m1", "s1", "s2"], "s2")).toBe(3);
+  });
+
+  it("osloDayStart lives in lib/time and is re-exported by the generation cap", async () => {
+    const time = await import("@/lib/time");
+    const cap = await import("@/features/generation/cap");
+    expect(cap.osloDayStart).toBe(time.osloDayStart);
+    expect(time.osloDayStart(new Date("2026-11-19T23:30:00Z")).toISOString()).toBe("2026-11-19T23:00:00.000Z");
+    expect(time.osloDayStart(new Date("2026-07-01T12:00:00Z")).toISOString()).toBe("2026-06-30T22:00:00.000Z");
+  });
+});

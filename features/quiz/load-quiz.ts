@@ -5,6 +5,7 @@ import { listQuizQuestions, type QuizQuestionView } from "@/features/generation"
 import {
   getQuizAttempt,
   listAnsweredQuestionIds,
+  listSkippedQuestionIds,
   type QuizAttempt,
   type QuizClient,
 } from "./queries";
@@ -17,16 +18,18 @@ import {
 // notFound() before any query (PostgREST would answer 22P02, which would
 // reach the error boundary instead), and an attempt that does not exist, is
 // another student's or belongs to another Document is notFound() too. Then
-// the Document's multiple-choice Questions (listQuizQuestions, no answer
-// key) and the Questions this attempt has already answered (the reload
-// rebuild, Decision 9). redirect() and notFound() throw, so they are never
-// called inside a try block.
+// the Document's Questions of both types (listQuizQuestions, no answer key,
+// Story 3.3), the Questions this attempt has already answered and the ones
+// it has skipped (the reload rebuild counts both as handled, Decision 9).
+// redirect() and notFound() throw, so they are never called inside a try
+// block.
 
 export type QuizData = {
   document: DocumentDetails;
   attempt: QuizAttempt;
   questions: QuizQuestionView[];
   answeredIds: string[];
+  skippedIds: string[];
 };
 
 const attemptIdSchema = z.guid();
@@ -45,9 +48,10 @@ export async function loadQuiz(
   if (!attemptIdSchema.safeParse(attemptId).success) notFound();
   const attempt = await getQuizAttempt(client, document.id, attemptId);
   if (!attempt) notFound();
-  const [questions, answeredIds] = await Promise.all([
+  const [questions, answeredIds, skippedIds] = await Promise.all([
     listQuizQuestions(client, document.id),
     listAnsweredQuestionIds(client, attempt.id),
+    listSkippedQuestionIds(client, attempt.id),
   ]);
-  return { document, attempt, questions, answeredIds };
+  return { document, attempt, questions, answeredIds, skippedIds };
 }

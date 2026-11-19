@@ -401,25 +401,31 @@ export type Database = {
       }
       question_answers: {
         Row: {
+          answer_text: string | null
           answered_at: string
           attempt_id: string
           chosen_option: number | null
+          feedback: string | null
           question_id: string
           user_id: string
           verdict: string
         }
         Insert: {
+          answer_text?: string | null
           answered_at?: string
           attempt_id: string
           chosen_option?: number | null
+          feedback?: string | null
           question_id: string
           user_id: string
           verdict: string
         }
         Update: {
+          answer_text?: string | null
           answered_at?: string
           attempt_id?: string
           chosen_option?: number | null
+          feedback?: string | null
           question_id?: string
           user_id?: string
           verdict?: string
@@ -434,6 +440,42 @@ export type Database = {
           },
           {
             foreignKeyName: "question_answers_question_fkey"
+            columns: ["question_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      question_skips: {
+        Row: {
+          attempt_id: string
+          question_id: string
+          skipped_at: string
+          user_id: string
+        }
+        Insert: {
+          attempt_id: string
+          question_id: string
+          skipped_at?: string
+          user_id: string
+        }
+        Update: {
+          attempt_id?: string
+          question_id?: string
+          skipped_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_skips_attempt_fkey"
+            columns: ["attempt_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "quiz_attempts"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "question_skips_question_fkey"
             columns: ["question_id", "user_id"]
             isOneToOne: false
             referencedRelation: "questions"
@@ -672,11 +714,65 @@ export type Database = {
         }
         Returns: Json
       }
+      quiz_attempt_finish: {
+        Args: { p_attempt_id: string; p_user_id: string }
+        Returns: {
+          course_id: string
+          document_id: string | null
+          finished_at: string | null
+          id: string
+          score: number | null
+          started_at: string
+          total: number | null
+          user_id: string
+          weak_point_count_after: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "quiz_attempts"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      quiz_attempt_is_complete: {
+        Args: { p_attempt_id: string; p_document_id: string; p_user_id: string }
+        Returns: boolean
+      }
       replace_material: {
         Args: { job_id: string; kind: string; rows: Json }
         Returns: undefined
       }
       retry_generation_job: { Args: { job_id: string }; Returns: undefined }
+      short_answer_context: {
+        Args: { p_attempt_id: string; p_question_id: string; p_user_id: string }
+        Returns: Json
+      }
+      short_answer_result: {
+        Args: {
+          p_already_answered: boolean
+          p_already_skipped: boolean
+          p_attempt: Database["public"]["Tables"]["quiz_attempts"]["Row"]
+          p_question_id: string
+          p_source_pages: number[]
+          p_unverified_reason: string
+        }
+        Returns: Json
+      }
+      skip_question: {
+        Args: { p_attempt_id: string; p_question_id: string; p_user_id: string }
+        Returns: Json
+      }
+      submit_short_answer: {
+        Args: {
+          p_answer_text: string
+          p_attempt_id: string
+          p_feedback: string
+          p_question_id: string
+          p_user_id: string
+          p_verdict: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

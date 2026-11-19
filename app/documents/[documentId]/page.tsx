@@ -5,7 +5,7 @@ import {
   GenerationForm,
   JobProgress,
   STEP_LABELS,
-  countMultipleChoiceQuestions,
+  countQuizQuestions,
   formState,
   getGroundingSummary,
   getLatestJob,
@@ -52,7 +52,8 @@ async function DocumentContent({ params }: { params: Params }) {
   // skipped grounding). null on a failed read (the text without it is shown
   // then).
   // "Ta quiz" (Story 3.2, Decision 3) depends only on whether the Document
-  // has multiple-choice Questions now, not on the job-driven material kinds.
+  // has Questions of either type now (Story 3.3), not on the job-driven
+  // material kinds.
   const [{ job, counts, grounding }, kinds, quizQuestionCount] = await Promise.all([
     getLatestJob(supabase, document.id).then(async (job) => {
       const final =
@@ -70,7 +71,7 @@ async function DocumentContent({ params }: { params: Params }) {
       return { job, counts, grounding };
     }),
     listMaterialKinds(supabase, document.id),
-    countMultipleChoiceQuestions(supabase, document.id),
+    countQuizQuestions(supabase, document.id),
   ]);
   const now = new Date();
   const form = formState(document, job, now);

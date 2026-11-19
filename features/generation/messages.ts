@@ -65,6 +65,9 @@ const REASONS: Record<AiFailureReason, string> = {
   refusal: REASON_REFUSAL,
   max_tokens: REASON_MAX_TOKENS,
   invalid_output: REASON_INVALID_OUTPUT,
+  // Only calls with an admission check (the short-answer feedback cap, Story
+  // 3.3) can be capped; a generation call never is.
+  capped: REASON_GENERIC,
   unknown: REASON_GENERIC,
 };
 

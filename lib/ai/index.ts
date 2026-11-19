@@ -7,7 +7,7 @@ export type {
   SummariesResult,
   SummaryPointRow,
 } from "./summaries";
-export type { AiCallContext, AiUsage, DocumentPageText } from "./call";
+export type { AiCallContext, AiCallKind, AiUsage, DocumentPageText } from "./call";
 export {
   countSentences,
   generateKeyConcepts,
@@ -25,12 +25,16 @@ export type {
   GroundingPage,
   GroundingVerdict,
 } from "./grounding";
+export { FEEDBACK_TIMEOUT_MS, evaluateShortAnswer } from "./feedback";
+export type { ShortAnswerFeedback, ShortAnswerInput, ShortAnswerResult } from "./feedback";
 export type { AiFailureReason, AiOutcome } from "./errors";
 export {
+  ANSWER_TEXT_MAX,
   DETAIL_LEVELS,
+  FEEDBACK_MAX,
   OUTPUT_LANGUAGES,
   POINTS_PER_SECTION,
 } from "./schemas";
-export type { DetailLevel, OutputLanguage } from "./schemas";
+export type { DetailLevel, OutputLanguage, ShortAnswerVerdict } from "./schemas";
 export { estimateCostUsd } from "./prices";
 export { isAiConfigured } from "./client";

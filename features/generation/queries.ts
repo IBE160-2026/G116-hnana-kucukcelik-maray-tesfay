@@ -73,15 +73,22 @@ export type FlashcardView = VerificationView & {
   lang: ContentLanguage;
 };
 
+/** The two Question types a quiz takes (Story 3.3: both in one attempt). */
+export type QuizQuestionType = "multiple_choice" | "short_answer";
+
+const QUIZ_QUESTION_TYPES: QuizQuestionType[] = ["multiple_choice", "short_answer"];
+
 /**
- * A multiple-choice Question as the quiz shows it before it is answered
- * (Story 3.2, Decision 5): never the answer key (correct_option,
- * explanation), the source pages or the unverified reason. Those come only
- * from answer_question, for the answered question. `unverifiedReason` is
- * therefore always null here.
+ * A Question as the quiz shows it before it is answered (Story 3.2,
+ * Decision 5; Story 3.3, Decision 10): never the answer key (correct_option,
+ * explanation, model_answer), the source pages or the unverified reason.
+ * Those come only from the answer RPCs, for the answered Question.
+ * `unverifiedReason` is therefore always null here, and `options` is empty
+ * for a short-answer Question.
  */
 export type QuizQuestionView = VerificationView & {
   id: string;
+  type: QuizQuestionType;
   question: string;
   options: string[];
   lang: ContentLanguage;
@@ -350,11 +357,12 @@ export async function listFlashcards(
 }
 
 /**
- * The Document's multiple-choice Questions in stored order, for the quiz
- * (Story 3.2, Decisions 4 and 5). Short-answer Questions are not part of a
- * 3.2 quiz. Only columns that cannot give the answer away are named: no
- * source_pages and no unverified_reason (both shown only in the feedback,
- * from answer_question), and never the answer columns.
+ * The Document's multiple-choice and short-answer Questions in stored
+ * (position) order, for the quiz (Story 3.2, Decisions 4 and 5; Story 3.3,
+ * Decision 10: both types in one attempt). Only columns that cannot give
+ * the answer away are named: no source_pages and no unverified_reason (both
+ * shown only in the feedback, from the answer RPCs), and never the answer
+ * columns.
  */
 export async function listQuizQuestions(
   client: GenerationClient,
@@ -362,9 +370,9 @@ export async function listQuizQuestions(
 ): Promise<QuizQuestionView[]> {
   const { data, error } = await client
     .from("questions")
-    .select("id, generation_job_id, position, question, options, verification_status, edited_by_user")
+    .select("id, generation_job_id, position, type, question, options, verification_status, edited_by_user")
     .eq("document_id", documentId)
-    .eq("type", "multiple_choice")
+    .in("type", QUIZ_QUESTION_TYPES)
     .order("position");
   if (error) throw new Error(`listQuizQuestions failed: ${error.code}`);
   const rows = data ?? [];
@@ -375,8 +383,9 @@ export async function listQuizQuestions(
   );
   return rows.map((row) => ({
     id: row.id,
+    type: row.type === "short_answer" ? "short_answer" : "multiple_choice",
     question: row.question,
-    options: row.options ?? [],
+    options: row.type === "short_answer" ? [] : (row.options ?? []),
     lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
     // unverified_reason is not read before an answer (Decision 5).
     ...verificationOf({ ...row, unverified_reason: null }, jobs),
@@ -384,11 +393,12 @@ export async function listQuizQuestions(
 }
 
 /**
- * How many multiple-choice Questions the Document has now, for "Ta quiz"
- * on the Document page (Story 3.2, Decision 3). A head count on the id
+ * How many quiz Questions (multiple choice or short answer) the Document
+ * has now, for "Ta quiz" on the Document page and the startQuiz guard
+ * (Story 3.2, Decision 3; Story 3.3, Decision 10). A head count on the id
  * column only; throws on a database error like the other page reads.
  */
-export async function countMultipleChoiceQuestions(
+export async function countQuizQuestions(
   client: GenerationClient,
   documentId: string,
 ): Promise<number> {
@@ -396,8 +406,8 @@ export async function countMultipleChoiceQuestions(
     .from("questions")
     .select("id", { count: "exact", head: true })
     .eq("document_id", documentId)
-    .eq("type", "multiple_choice");
-  if (error) throw new Error(`countMultipleChoiceQuestions failed: ${error.code}`);
+    .in("type", QUIZ_QUESTION_TYPES);
+  if (error) throw new Error(`countQuizQuestions failed: ${error.code}`);
   return count ?? 0;
 }
 
