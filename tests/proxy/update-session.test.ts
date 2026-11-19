@@ -45,7 +45,7 @@ function redirectTarget(res: Response): string | null {
 }
 
 describe("updateSession without a session", () => {
-  it.each(["/courses", "/courses/123", "/protected", "/documents/x/repetisjon"])(
+  it.each(["/courses", "/courses/123", "/protected", "/documents/x/repetisjon", "/documents/x/quiz/y"])(
     "redirects %s to /auth/login",
     async (path) => {
       const res = await run(path);
@@ -68,14 +68,17 @@ describe("updateSession without a session", () => {
     expect(redirectTarget(res)).toBe("/auth/login");
   });
 
-  it("refuses a Server Action call with 401 text/plain ACTION_SESSION_EXPIRED, no redirect", async () => {
-    const res = await runAction("/documents/x/repetisjon");
-    expect(res.status).toBe(401);
-    expect(res.headers.get("location")).toBeNull();
-    // The Next.js client turns exactly this into Error(body).
-    expect(res.headers.get("content-type")).toBe("text/plain");
-    expect(await res.text()).toBe(ACTION_SESSION_EXPIRED);
-  });
+  it.each(["/documents/x/repetisjon", "/documents/x/quiz/y"])(
+    "refuses a Server Action call on %s with 401 text/plain ACTION_SESSION_EXPIRED, no redirect",
+    async (path) => {
+      const res = await runAction(path);
+      expect(res.status).toBe(401);
+      expect(res.headers.get("location")).toBeNull();
+      // The Next.js client turns exactly this into Error(body).
+      expect(res.headers.get("content-type")).toBe("text/plain");
+      expect(await res.text()).toBe(ACTION_SESSION_EXPIRED);
+    },
+  );
 
   it("still redirects a page request carrying the header, and a POST without it", async () => {
     expect(redirectTarget(await runAction("/documents/x/repetisjon", undefined, "GET"))).toBe(
