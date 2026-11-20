@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
-  countMultipleChoiceQuestions,
+  countQuizQuestions,
   listQuizQuestions,
 } from "@/features/generation/queries";
 import type { GenerationClient } from "@/features/generation/start";
 
 // The quiz's Question reads (features/generation/queries.ts, Story 3.2,
-// Decisions 3–5): listQuizQuestions reads only multiple-choice Questions of
-// the Document in position order, names only columns that cannot give the
+// Decisions 3–5; Story 3.3, Decision 10): listQuizQuestions reads the
+// Document's multiple-choice and short-answer Questions in position order
+// (a short answer with no options), names only columns that cannot give the
 // answer away (no source_pages, unverified_reason, correct_option,
 // explanation or model_answer), and gives each Question its job's `lang`
 // and badge state (all four badge states possible, the reason always
-// null); countMultipleChoiceQuestions is a head count on id only.
+// null); countQuizQuestions is a head count on id only, over both types.
 
 const DOC = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const JOB_DONE = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
@@ -60,6 +61,16 @@ const ROWS = [
     question: "What is a view?",
     options: ["A", "B", "C", "D"],
     verification_status: "pending",
+    edited_by_user: false,
+  },
+  {
+    id: "q5",
+    generation_job_id: JOB_DONE,
+    type: "short_answer",
+    position: 5,
+    question: "Forklar normalisering.",
+    options: null,
+    verification_status: "verified",
     edited_by_user: false,
   },
 ];
@@ -113,7 +124,7 @@ function fakeClient(options: { rows?: unknown[]; count?: number; error?: boolean
 const FORBIDDEN = ["source_pages", "unverified_reason", "correct_option", "explanation", "model_answer", "*"];
 
 describe("listQuizQuestions", () => {
-  it("reads the Document's multiple-choice Questions in position order, safe columns only", async () => {
+  it("reads the Document's Questions of both types in position order, safe columns only", async () => {
     const { client, calls } = fakeClient();
     await listQuizQuestions(client, DOC);
     const call = calls.find((c) => c.table === "questions")!;
@@ -121,6 +132,7 @@ describe("listQuizQuestions", () => {
       "id",
       "generation_job_id",
       "position",
+      "type",
       "question",
       "options",
       "verification_status",
@@ -129,7 +141,7 @@ describe("listQuizQuestions", () => {
     for (const column of FORBIDDEN) expect(call.columns).not.toContain(column);
     expect(call.filters).toEqual([
       ["eq", "document_id", DOC],
-      ["eq", "type", "multiple_choice"],
+      ["in", "type", ["multiple_choice", "short_answer"]],
     ]);
     expect(call.order).toEqual(["position"]);
   });
@@ -140,6 +152,7 @@ describe("listQuizQuestions", () => {
     expect(questions).toEqual([
       {
         id: "q1",
+        type: "multiple_choice",
         question: "Hva er en primærnøkkel?",
         options: ["A", "B", "C", "D"],
         lang: "nb",
@@ -151,11 +164,12 @@ describe("listQuizQuestions", () => {
       expect.objectContaining({ id: "q2", verificationStatus: "unverified", unverifiedReason: null }),
       expect.objectContaining({ id: "q3", verificationStatus: "pending", editedByUser: true, jobEnded: true }),
       expect.objectContaining({ id: "q4", lang: "en", verificationStatus: "pending", jobEnded: false }),
+      expect.objectContaining({ id: "q5", type: "short_answer", options: [], verificationStatus: "verified" }),
     ]);
     // The view never carries the answer key or the sources.
     for (const question of questions) {
       expect(Object.keys(question).sort()).toEqual(
-        ["editedByUser", "id", "jobEnded", "lang", "options", "question", "unverifiedReason", "verificationStatus"],
+        ["editedByUser", "id", "jobEnded", "lang", "options", "question", "type", "unverifiedReason", "verificationStatus"],
       );
     }
   });
@@ -172,10 +186,10 @@ describe("listQuizQuestions", () => {
   });
 });
 
-describe("countMultipleChoiceQuestions", () => {
-  it("is a head count on id of the Document's multiple-choice Questions", async () => {
+describe("countQuizQuestions", () => {
+  it("is a head count on id of the Document's Questions of both types", async () => {
     const { client, calls } = fakeClient({ count: 7 });
-    expect(await countMultipleChoiceQuestions(client, DOC)).toBe(7);
+    expect(await countQuizQuestions(client, DOC)).toBe(7);
     expect(calls).toEqual([
       {
         table: "questions",
@@ -183,7 +197,7 @@ describe("countMultipleChoiceQuestions", () => {
         selectOptions: { count: "exact", head: true },
         filters: [
           ["eq", "document_id", DOC],
-          ["eq", "type", "multiple_choice"],
+          ["in", "type", ["multiple_choice", "short_answer"]],
         ],
         order: [],
       },
@@ -191,9 +205,9 @@ describe("countMultipleChoiceQuestions", () => {
   });
 
   it("0 for none; throws on a database error", async () => {
-    expect(await countMultipleChoiceQuestions(fakeClient({ count: 0 }).client, DOC)).toBe(0);
-    await expect(countMultipleChoiceQuestions(fakeClient({ error: true }).client, DOC)).rejects.toThrow(
-      "countMultipleChoiceQuestions failed: 57014",
+    expect(await countQuizQuestions(fakeClient({ count: 0 }).client, DOC)).toBe(0);
+    await expect(countQuizQuestions(fakeClient({ error: true }).client, DOC)).rejects.toThrow(
+      "countQuizQuestions failed: 57014",
     );
   });
 });

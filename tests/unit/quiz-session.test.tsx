@@ -75,6 +75,7 @@ const ATTEMPT = "a0a0a0a0-1111-4222-8333-444455556666";
 function question(n: number, extra: Partial<QuizQuestionView> = {}): QuizQuestionView {
   return {
     id: `q${n}`,
+    type: "multiple_choice",
     question: `Spørsmål nummer ${n}?`,
     options: [`A${n}`, `B${n}`, `C${n}`, `D${n}`],
     lang: "nb",

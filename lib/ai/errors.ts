@@ -2,6 +2,7 @@ import {
   APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
+  APIUserAbortError,
   AuthenticationError,
   InternalServerError,
   PermissionDeniedError,
@@ -18,6 +19,8 @@ export type AiFailureReason =
   | "refusal"
   | "max_tokens"
   | "invalid_output"
+  /** Refused by the call's admission check (the feedback cap, Story 3.3); no call made. */
+  | "capped"
   | "unknown";
 
 export type AiOutcome =
@@ -39,6 +42,9 @@ export function reasonForError(error: unknown): AiFailureReason {
   if (error instanceof PermissionDeniedError) return "config";
   if (error instanceof APIConnectionTimeoutError) return "timeout";
   if (error instanceof APIConnectionError) return "timeout";
+  // An aborted request: only the feedback call passes an AbortSignal, its
+  // hard 15 s limit on the whole stream (Story 3.3, Decision 7).
+  if (error instanceof APIUserAbortError) return "timeout";
   if (error instanceof APIError) return "unknown";
   return "unknown";
 }

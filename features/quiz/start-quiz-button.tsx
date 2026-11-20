@@ -15,8 +15,8 @@ import { startQuiz, type StartQuizResult } from "./start-quiz-action";
 
 // "Ta quiz" on the Document page (Story 3.2, Decision 3): its own <li> in
 // the "Studiemateriell" list with a <form> button (it creates an attempt,
-// so it is not a link), shown only while the Document has multiple-choice
-// Questions (questionCount from countMultipleChoiceQuestions), independent
+// so it is not a link), shown only while the Document has Questions of
+// either type (questionCount from countQuizQuestions, Story 3.3), independent
 // of the job-driven material links. The Server Action navigates to the new
 // attempt; a refusal is shown inline (role="alert"), with a login link when
 // the session is gone. The button is aria-disabled while the action runs.

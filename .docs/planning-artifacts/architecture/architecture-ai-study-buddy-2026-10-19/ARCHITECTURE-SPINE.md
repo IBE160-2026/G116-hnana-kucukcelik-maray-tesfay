@@ -67,13 +67,14 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
 
 ### AD-3 — Privileged access lives in one module [ADOPTED]
 
-- **Binds:** NFR-2, NFR-3, `features/generation`, `features/account`
+- **Binds:** NFR-2, NFR-3, `features/generation`, `features/account`, `features/quiz` (`short-answer-action.ts`, `skip-action.ts`)
 - **Prevents:** RLS-bypassing queries spread across the code, and a forgotten `user_id` filter leaking data.
 - **Rule:**
   - The privileged client is created only in `lib/supabase/admin.ts`, using the Supabase secret key (`SUPABASE_SECRET_KEY`, `sb_secret_…`; not the legacy `service_role` key).
-  - Only two places import it:
+  - Only three places import it:
     - `features/generation`, for job work after the request has ended. It reads `user_id` from the `generation_jobs` row and stamps it on every row it writes.
     - `features/account`, to delete the user's Storage objects and then the auth user (FR-4).
+    - `features/quiz`, only in `short-answer-action.ts` and `skip-action.ts` (Story 3.3), only for `rpc("short_answer_context")`, `rpc("submit_short_answer")` and `rpc("skip_question")` (all three `service_role` only) and as `ctx.db` for the `ai_calls` row `lib/ai` writes (`kind = 'feedback'`). It passes `user.id` from `supabase.auth.getUser()` as `p_user_id`; every other read in these actions uses the user-session client.
   - All other reads and writes use the user-session client, so RLS applies.
   - `SUPABASE_SECRET_KEY` and `ANTHROPIC_API_KEY` are server-only. Only the Supabase URL and the publishable key may use the `NEXT_PUBLIC_` prefix.
 

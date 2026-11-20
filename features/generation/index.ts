@@ -3,7 +3,7 @@
 
 export { retryGeneration, startGeneration } from "./actions";
 export {
-  countMultipleChoiceQuestions,
+  countQuizQuestions,
   getGroundingSummary,
   getLatestJob,
   getMaterialCounts,
@@ -20,6 +20,7 @@ export type {
   GenerationJob,
   JobStatus,
   KeyConceptView,
+  QuizQuestionType,
   QuizQuestionView,
   SummaryPointView,
   SummarySectionView,

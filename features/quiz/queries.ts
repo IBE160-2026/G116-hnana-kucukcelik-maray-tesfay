@@ -2,12 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 
 // Reads for the quiz page (Story 3.2): the attempt and which Questions it
-// already has an answer for (to rebuild the attempt on a reload, Decision
-// 9). They take the caller's user-session client, so RLS limits them to
+// already has an answer for, or (Story 3.3) has skipped (to rebuild the
+// attempt on a reload, Decision 9). They take the caller's user-session client, so RLS limits them to
 // the caller's own rows. Never pass the admin client here. They throw on a
 // database error (the page's error boundary handles it), like the other
-// material reads. Only features/quiz reads quiz_attempts and
-// question_answers.
+// material reads. Only features/quiz reads quiz_attempts,
+// question_answers and question_skips.
 
 export type QuizClient = SupabaseClient<Database>;
 
@@ -57,5 +57,21 @@ export async function listAnsweredQuestionIds(
     .select("question_id")
     .eq("attempt_id", attemptId);
   if (error) throw new Error(`listAnsweredQuestionIds failed: ${error.code}`);
+  return (data ?? []).map((row) => row.question_id);
+}
+
+/**
+ * The ids of the short-answer Questions this attempt has skipped ("Hopp
+ * over", Story 3.3): a reload counts them as handled, like answered ones.
+ */
+export async function listSkippedQuestionIds(
+  client: QuizClient,
+  attemptId: string,
+): Promise<string[]> {
+  const { data, error } = await client
+    .from("question_skips")
+    .select("question_id")
+    .eq("attempt_id", attemptId);
+  if (error) throw new Error(`listSkippedQuestionIds failed: ${error.code}`);
   return (data ?? []).map((row) => row.question_id);
 }

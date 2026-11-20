@@ -13,7 +13,8 @@ import {
 // startQuiz (features/quiz/start-quiz-action.ts, Story 3.2, Decision 2):
 // one quiz_attempts insert with the user-session client, course_id from
 // the Document (getDocument), never from the client; a Document without
-// multiple-choice Questions (or an unknown / foreign / malformed one) is
+// Questions of either type (Story 3.3: countQuizQuestions counts multiple
+// choice and short answer) (or an unknown / foreign / malformed one) is
 // refused without an insert; redirect() to the new attempt is not caught
 // by the action's try block; ids-only logs; no other throw to the client.
 // redirect is mocked to throw like Next.js does.
@@ -60,6 +61,7 @@ function fakeClient(options: FakeOptions = {}) {
   const user = options.user === undefined ? USER : options.user;
   const inserts: { table: string; values: unknown }[] = [];
   const tables: string[] = [];
+  const filters: [string, string, unknown][] = [];
   const client = {
     auth: {
       getUser: async () => {
@@ -74,6 +76,10 @@ function fakeClient(options: FakeOptions = {}) {
       const builder: Record<string, unknown> = {};
       builder.select = () => builder;
       builder.eq = () => builder;
+      builder.in = (column: string, values: unknown) => {
+        filters.push([table, column, values]);
+        return builder;
+      };
       builder.insert = (values: unknown) => {
         inserts.push({ table, values });
         return builder;
@@ -96,7 +102,7 @@ function fakeClient(options: FakeOptions = {}) {
     },
   };
   createClientMock.mockResolvedValue(client);
-  return { inserts, tables };
+  return { inserts, tables, filters };
 }
 
 let info: ReturnType<typeof vi.spyOn>;
@@ -129,11 +135,13 @@ describe("startQuiz", () => {
     expect(inserts).toHaveLength(2);
   });
 
-  it("0 multiple-choice Questions → refused, nothing created, no redirect", async () => {
-    const { inserts } = fakeClient({ questionCount: 0 });
+  it("0 Questions of either type → refused, nothing created, no redirect", async () => {
+    const { inserts, filters } = fakeClient({ questionCount: 0 });
     expect(await startQuiz(DOC)).toEqual({ ok: false, error: MESSAGE_START_NO_QUESTIONS });
     expect(inserts).toEqual([]);
     expect(navigation.redirect).not.toHaveBeenCalled();
+    // The guard counts both types (Story 3.3, Decision 10).
+    expect(filters).toEqual([["questions", "type", ["multiple_choice", "short_answer"]]]);
   });
 
   it("an unknown or foreign Document (no row under RLS) → refused, nothing created", async () => {

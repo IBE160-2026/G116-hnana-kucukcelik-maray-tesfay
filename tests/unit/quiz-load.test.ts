@@ -9,8 +9,8 @@ import type { QuizClient } from "@/features/quiz/queries";
 // (PostgREST would answer 22P02); an attempt that does not exist, is
 // another student's (RLS → no row) or belongs to another Document (the
 // query filters on document_id) → notFound(). Otherwise the attempt, the
-// multiple-choice Questions (listQuizQuestions) and the attempt's answered
-// Question ids (reload rebuild). redirect/notFound are mocked to throw.
+// Questions of both types (listQuizQuestions, Story 3.3) and the attempt's
+// answered and skipped Question ids (reload rebuild). redirect/notFound are mocked to throw.
 
 const navigation = vi.hoisted(() => ({
   redirect: vi.fn((url: string) => {
@@ -75,6 +75,7 @@ function fakeClient(options: {
   attempt?: Record<string, unknown> | null;
   questions?: typeof QUESTION_ROWS;
   answers?: { question_id: string }[];
+  skips?: { question_id: string }[];
 }) {
   const calls: Call[] = [];
   const answer = (table: string) => {
@@ -84,6 +85,7 @@ function fakeClient(options: {
     }
     if (table === "questions") return { data: options.questions ?? [], error: null };
     if (table === "question_answers") return { data: options.answers ?? [], error: null };
+    if (table === "question_skips") return { data: options.skips ?? [], error: null };
     if (table === "generation_jobs") {
       return {
         data: [{ id: JOB, output_language: "nb", status: "completed", heartbeat_at: "2026-11-16T09:00:00Z" }],
@@ -167,11 +169,12 @@ describe("loadQuiz (the quiz route's guard)", () => {
     expect(calls.some((c) => c.table === "questions" || c.table === "question_answers")).toBe(false);
   });
 
-  it("the owner: the attempt, the Questions without answer key and the answered ids", async () => {
+  it("the owner: the attempt, the Questions without answer key, the answered and the skipped ids", async () => {
     const { client, calls } = fakeClient({
       document: DOCUMENT_ROW,
       questions: QUESTION_ROWS,
       answers: [{ question_id: "q1" }],
+      skips: [{ question_id: "q3" }],
     });
     const data = await loadQuiz(client, DOC, ATTEMPT);
     expect(navigation.redirect).not.toHaveBeenCalled();
@@ -192,6 +195,22 @@ describe("loadQuiz (the quiz route's guard)", () => {
     const answersCall = calls.find((c) => c.table === "question_answers");
     expect(answersCall?.columns).toBe("question_id");
     expect(answersCall?.filters).toEqual([["eq", "attempt_id", ATTEMPT]]);
+    // Story 3.3: skipped Questions count as handled on a reload.
+    expect(data.skippedIds).toEqual(["q3"]);
+    const skipsCall = calls.find((c) => c.table === "question_skips");
+    expect(skipsCall?.columns).toBe("question_id");
+    expect(skipsCall?.filters).toEqual([["eq", "attempt_id", ATTEMPT]]);
+    // Both types are read (Decision 10).
+    const questionsCall = calls.find((c) => c.table === "questions");
+    expect(questionsCall?.filters).toContainEqual(["in", "type", ["multiple_choice", "short_answer"]]);
+  });
+
+  it("a failed skips read throws (the page's error boundary handles it)", async () => {
+    const { client } = fakeClient({ document: DOCUMENT_ROW, questions: QUESTION_ROWS });
+    const from = (client as unknown as { from: (t: string) => unknown }).from;
+    (client as unknown as { from: (t: string) => unknown }).from = (table: string) =>
+      table === "question_skips" ? from("nope") : from(table);
+    await expect(loadQuiz(client, DOC, ATTEMPT)).rejects.toThrow("listSkippedQuestionIds failed: unexpected");
   });
 
   it("a finished attempt carries its stored score", async () => {

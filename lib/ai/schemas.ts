@@ -117,3 +117,22 @@ export const quizOutputSchema = z.object({
 
 export type QuizOutput = z.infer<typeof quizOutputSchema>;
 export type QuizQuestion = z.infer<typeof questionSchema>;
+
+/** Length limits (characters) of a short answer and its feedback (Story 3.3). */
+export const ANSWER_TEXT_MAX = 4000;
+export const FEEDBACK_MAX = 1000;
+
+export const SHORT_ANSWER_VERDICTS = ["correct", "partly_correct", "incorrect"] as const;
+export type ShortAnswerVerdict = (typeof SHORT_ANSWER_VERDICTS)[number];
+
+/**
+ * The short-answer evaluation (Story 3.3, Decision 9): the verdict and short
+ * feedback. The trim and the length bounds are checked again after parsing
+ * (lib/ai/feedback.ts), so a blank or too long feedback fails the call.
+ */
+export const shortAnswerEvaluationSchema = z.object({
+  verdict: z.enum(SHORT_ANSWER_VERDICTS),
+  feedback: z.string().trim().min(1).max(FEEDBACK_MAX),
+});
+
+export type ShortAnswerEvaluation = z.infer<typeof shortAnswerEvaluationSchema>;

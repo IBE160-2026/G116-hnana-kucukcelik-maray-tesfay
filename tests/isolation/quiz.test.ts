@@ -22,12 +22,15 @@ import {
 // return it, since there are no request cookies here; redirect is mocked to
 // throw like Next.js does). Covered:
 // - the owner: "Ta quiz" creates an attempt with the Document's course_id
-//   (a new one on every click; refused for 0 multiple-choice Questions);
+//   (a new one on every click; since Story 3.3 also for a Document with only
+//   short-answer Questions);
 //   the verdict and the answer key only in the RPC's answer (the answer
 //   columns stay unreadable); idempotence with the same and another option
 //   (I/O 16, 17); invalid option 22023; short-answer Question P0002;
-//   finishing (score, total, weak_point_count_after, short answers
-//   ignored), replay of the last answer after finishing, 55000 for a new
+//   finishing (Story 3.3: the last multiple-choice answer of a mixed
+//   attempt does not finish it; the two short answers are skipped through
+//   skip_question as service_role, then score, total without them,
+//   weak_point_count_after), replay of the last answer after finishing, 55000 for a new
 //   answer on a finished attempt; an attempt without a Document is 22023
 //   (generic message); a stored partly_correct gives a half score (x,5 in
 //   the RPC's answer and the numeric row); weak_point_count_after counts
@@ -287,9 +290,14 @@ afterAll(async () => {
 describe("quiz: the owner", () => {
   let attempt: string;
 
-  it("listQuizQuestions as A: only the multiple-choice Questions, no answer key", async () => {
+  it("listQuizQuestions as A: both types in position order (Story 3.3), no answer key", async () => {
     const questions = await listQuizQuestions(userA.client, docA.id);
-    expect(questions.map((q) => q.id)).toEqual(mcA.map((q) => q.id));
+    expect(questions.map((q) => q.id)).toEqual([...mcA.map((q) => q.id), ...saA]);
+    expect(questions.map((q) => q.type)).toEqual([
+      ...mcA.map(() => "multiple_choice"),
+      ...saA.map(() => "short_answer"),
+    ]);
+    expect(questions[mcA.length].options).toEqual([]);
     expect(questions[1]).toMatchObject({ verificationStatus: "unverified", unverifiedReason: null });
   });
 
@@ -321,10 +329,16 @@ describe("quiz: the owner", () => {
     expect(await getQuizAttempt(userA.client, docARace.id, attempt)).toBeNull();
   });
 
-  it("Ta quiz for a Document with only short-answer Questions is refused and creates nothing", async () => {
+  it("Story 3.3: Ta quiz for a Document with only short-answer Questions creates an attempt", async () => {
+    const shortAttempt = await startAs(userA, docAShort.id);
+    expect(await attemptRow(shortAttempt)).toMatchObject({ document_id: docAShort.id, finished_at: null });
+  });
+
+  it("Ta quiz for a Document without Questions is refused and creates nothing", async () => {
+    const empty = await makeDocument(userA, "", docAShort.courseId);
     as(userA);
-    expect(await startQuiz(docAShort.id)).toEqual({ ok: false, error: MESSAGE_START_NO_QUESTIONS });
-    const { data } = await testAdminClient().from("quiz_attempts").select("id").eq("document_id", docAShort.id);
+    expect(await startQuiz(empty.id)).toEqual({ ok: false, error: MESSAGE_START_NO_QUESTIONS });
+    const { data } = await testAdminClient().from("quiz_attempts").select("id").eq("document_id", empty.id);
     expect(data).toEqual([]);
   });
 
@@ -429,16 +443,21 @@ describe("quiz: the owner", () => {
     expect(await attemptRow(noDocument)).toMatchObject({ finished_at: null, score: null });
   });
 
-  it("the last answer finishes the attempt: score, total (short answers not counted), weak_point_count_after", async () => {
+  it("the last answer finishes the attempt: score, total (skipped short answers not counted), weak_point_count_after", async () => {
     as(userA);
     // q0 right, q2 wrong, q3 right (q1 wrong already).
     expect((await answerQuestion(attempt, mcA[0].id, mcA[0].correct)).ok).toBe(true);
     expect((await answerQuestion(attempt, mcA[2].id, wrong(mcA[2]))).ok).toBe(true);
-    const last = await answerQuestion(attempt, mcA[3].id, mcA[3].correct);
-    expect(last).toMatchObject({
-      ok: true,
-      data: { verdict: "correct", finished: true, score: 2, total: 4, weakPointCountAfter: 2 },
-    });
+    // Story 3.3: the last multiple-choice answer of a mixed attempt does not finish it.
+    const lastMc = await answerQuestion(attempt, mcA[3].id, mcA[3].correct);
+    expect(lastMc).toMatchObject({ ok: true, data: { verdict: "correct", finished: false, score: null, total: null } });
+    expect((await attemptRow(attempt))?.finished_at).toBeNull();
+    const skip = (questionId: string) =>
+      testAdminClient().rpc("skip_question", { p_user_id: userA.id, p_attempt_id: attempt, p_question_id: questionId });
+    expect((await skip(saA[0])).data).toMatchObject({ finished: false });
+    const last = await skip(saA[1]);
+    expect(last.error).toBeNull();
+    expect(last.data).toMatchObject({ finished: true, score: 2, total: 4, weakPointCountAfter: 2 });
     const row = await attemptRow(attempt);
     expect(row).toMatchObject({ score: 2, total: 4, weak_point_count_after: 2 });
     expect(row?.finished_at).not.toBeNull();

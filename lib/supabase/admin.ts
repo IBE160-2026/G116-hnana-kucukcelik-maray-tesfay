@@ -3,8 +3,14 @@ import type { Database } from "./database.types";
 
 // The privileged Supabase client (AD-3). It bypasses RLS, so only
 // features/generation imports it (for job work after the request has
-// ended); tests/security/admin-imports.test.ts enforces that. Every row it
-// writes is stamped with the user_id read from the generation_jobs row.
+// ended; every row it writes is stamped with the user_id read from the
+// generation_jobs row) and, since Story 3.3, exactly two features/quiz
+// Server Actions: short-answer-action.ts and skip-action.ts, only for the
+// short_answer_context, submit_short_answer and skip_question RPCs (service
+// role only, p_user_id from supabase.auth.getUser()) and as ctx.db for the
+// ai_calls row lib/ai writes (kind 'feedback').
+// tests/security/admin-imports.test.ts and quiz-structure.test.ts enforce
+// that.
 // Server-only: SUPABASE_SECRET_KEY (sb_secret_…) never reaches the browser.
 
 export type AdminClient = SupabaseClient<Database>;

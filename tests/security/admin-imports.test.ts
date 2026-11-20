@@ -3,10 +3,17 @@ import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // AD-3 / AD-7: the privileged Supabase client (lib/supabase/admin.ts) is
-// imported only by features/generation, and only lib/ai imports the Claude
-// SDK. Scans the app's source (tests excluded).
+// imported only by features/generation and, since Story 3.3 (Decision 13),
+// by exactly two files of features/quiz: short-answer-action.ts and
+// skip-action.ts. Only lib/ai imports the Claude SDK. Scans the app's
+// source (tests excluded).
 
 const ROOT = process.cwd();
+
+/** The only features/quiz files that may import the admin client (AD-3, Story 3.3). */
+const QUIZ_ADMIN_FILES = ["features/quiz/short-answer-action.ts", "features/quiz/skip-action.ts"];
+
+const ADMIN_SPEC = /(^|\/)supabase\/admin(\.ts)?$/;
 const SOURCE_DIRS = ["app", "components", "features", "lib"];
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs"];
 
@@ -42,14 +49,34 @@ describe("privileged and AI imports", () => {
     expect(sourceFiles().length).toBeGreaterThan(10);
   });
 
-  it("only features/generation imports lib/supabase/admin", () => {
+  it("only features/generation and the two quiz Server Actions import lib/supabase/admin", () => {
     const offenders = sourceFiles().filter(
       (file) =>
         !file.startsWith("features/generation/") &&
+        !QUIZ_ADMIN_FILES.includes(file) &&
         file !== "lib/supabase/admin.ts" &&
-        importsOf(file).some((spec) => /(^|\/)supabase\/admin(\.ts)?$/.test(spec)),
+        importsOf(file).some((spec) => ADMIN_SPEC.test(spec)),
     );
     expect(offenders).toEqual([]);
+  });
+
+  it("in features/quiz exactly short-answer-action.ts and skip-action.ts import it, and nothing else reaches it", () => {
+    const quiz = sourceFiles().filter((file) => file.startsWith("features/quiz/"));
+    const importers = quiz.filter((file) => importsOf(file).some((spec) => ADMIN_SPEC.test(spec)));
+    expect(importers.sort()).toEqual([...QUIZ_ADMIN_FILES].sort());
+    const others = quiz.filter(
+      (file) =>
+        !QUIZ_ADMIN_FILES.includes(file) &&
+        /createAdminClient|SECRET_KEY|supabase\/admin/.test(readFileSync(join(ROOT, file), "utf8")),
+    );
+    expect(others).toEqual([]);
+  });
+
+  it("the import pattern catches the import forms", () => {
+    for (const spec of ["@/lib/supabase/admin", "../../lib/supabase/admin", "@/lib/supabase/admin.ts"]) {
+      expect(ADMIN_SPEC.test(spec), spec).toBe(true);
+    }
+    expect(ADMIN_SPEC.test("@/lib/supabase/server")).toBe(false);
   });
 
   it("features/generation's client components do not import it", () => {

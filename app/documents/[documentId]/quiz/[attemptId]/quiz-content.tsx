@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 // 3.2), rendered inside the page's <Suspense> boundary: params, the session
 // cookies (createClient) and loadQuiz (session check → /auth/login,
 // ownership and attempt checks → notFound(), the Questions without their
-// answer key and the attempt's answered Questions) all run per request.
+// answer key and the attempt's answered and skipped Questions) all run per
+// request.
 // Its own module (a page file may only export the page) so the wiring is
 // tested. The session is wrapped in its own SourceViewProvider titled
 // "Quiz"; a finished attempt passes its stored score (Decision 9).
@@ -18,7 +19,7 @@ export const SECTION_CLASS = "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-
 export async function QuizContent({ params }: { params: QuizParams }) {
   const { documentId, attemptId } = await params;
   const supabase = await createClient();
-  const { document, attempt, questions, answeredIds } = await loadQuiz(
+  const { document, attempt, questions, answeredIds, skippedIds } = await loadQuiz(
     supabase,
     documentId,
     attemptId,
@@ -41,6 +42,7 @@ export async function QuizContent({ params }: { params: QuizParams }) {
           documentId={document.id}
           questions={questions}
           answeredIds={answeredIds}
+          skippedIds={skippedIds}
           finished={finished}
         />
       </section>
