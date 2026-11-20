@@ -2,7 +2,7 @@
 title: 'Story 3.3: Kortsvar med tilbakemelding fra AI'
 type: 'feature'
 created: '2026-11-19'
-status: 'draft'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '47bcf71'
 review_loop_iteration: 0
@@ -507,7 +507,13 @@ Fordeling: 13 patch (V1, B1 delvis, B3/E3/V6, V5, V2, V4, B4/E4, E2, E5, V3, V7,
 
 ## Verifisering
 
-*(fylles inn etter implementasjon: testresultater, manuell nettlestertesting, prod-verifisering)*
+- **Automatiske tester (2026-11-20, etter patch-runden):** 59 filer / 1179 tester grønne (enhet, jsdom, migrasjons-kildetest, admin-import- og strukturskanninger, og isolasjonstester mot dev med ekte brukere, inkludert direkte RPC-kappløp og grense-reservasjon under parallelle innsendinger); `tsc` 0, lint 0, `npm run build` grønn med quiz-ruten som ◐ Partial Prerender og `maxDuration = 30`.
+- **Pre-implementasjon på dev (2026-11-19):** migrasjonen verifisert direkte med to midlertidige testbrukere, 14/14 grupper (kontekst, lagring og avspilling, avslutning, `55000`, kappløp, `42501`-rettigheter, grensetelling, kaskader); prod hadde 0 `question_answers`-rader i strid med den nye CHECK-en.
+- **Nettleser-smoketest med ekte Claude (2026-11-19):** 35/35 på et prod-bygg mot dev med ekte generering av et norsk og et engelsk dokument (Textarea og Ctrl/Cmd+Enter, vurderingstilstand, alle tre verdikter med riktige ikoner og uten grønn/rød, tilbakemelding på jobbens språk, fokus, feilet vurdering med «Hopp over», `total = 0`, blandet forsøk 7,5 av 10, reload/tilbake, 200-grensen).
+- **Tre-reviewer-runde og patch-runde (2026-11-19/20):** Blind Hunter, Edge Case Hunter og Verification Gap; 14 triage-rader i Pass 1, alle rettet eller verifisert i Pass 2 (inkludert streng 200-grense med reservasjon før kallet, avkorting av kildetekst, utvidet escaping, kildetest for migrasjonen); ingen tilgangskontroll-defekt.
+- **Målrettet nettleser-sjekk etter patch-runden (2026-11-20):** 14/14 — grensen med ekte reservasjoner (kall 199 og 200 vurdert normalt, 201 avvist uten Claude-kall og uten gjenværende reservasjonsrad, «Hopp over» med en gang på neste kortsvar), fokus på «Logg inn på nytt» etter en feilet «Hopp over» (ekte proxy-401), Ctrl+Enter ignorert under IME-komposisjon (CDP og simulert sekvens; ekte japansk/koreansk IME ikke testet), og en kildeside på 65 066 tegn vurdert riktig med avkortet prompt uten at avkortingsmerket når UI-et.
+- **Prompt-injeksjonssonde (V5):** 3 ekte Claude-kall med injeksjonstekst i svaret; alle vurdert `incorrect` (detaljer i tabellen under).
+- **Prod (2026-11-20):** migrasjonen `20261119162954_short_answer_feedback.sql` pushet etter dry-run (prod 20/20), merge `f71387a` deployet på Vercel (status success). Live verifisert av bruker i prod: verdiktene Feil, Riktig og Delvis riktig med kildehenvisning, sluttscorer 1,5 av 5 og 0 av 5, og at en refresh etter at siste spørsmål er besvart viser forsøket som avsluttet — bekreftet som riktig oppførsel (I/O 23), ikke en feil.
 
 ### Prompt-injeksjonssonde (review V5, 2026-11-20)
 
