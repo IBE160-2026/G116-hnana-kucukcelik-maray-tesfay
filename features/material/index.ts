@@ -19,3 +19,6 @@ export { ItemSourceChip, SourceChip } from "./components/source-chip";
 export { SourceViewProvider } from "./components/source-view";
 export { sourceDocumentOf } from "./source-document";
 export type { SourceDocument } from "./source-document";
+// Story 3.4: the Weak Point list closes a group's view before its panel opens.
+export { useSourceView } from "./source-view-context";
+export type { CloseSourceOptions, SourceViewControls } from "./source-view-context";

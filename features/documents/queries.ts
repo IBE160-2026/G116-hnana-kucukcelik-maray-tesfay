@@ -10,7 +10,9 @@ import type { DocumentsClient } from "./register";
 // Reads take the caller's user-session client, so RLS limits them to the
 // caller's own Documents. Never pass an admin client here.
 
-const DOCUMENT_COLUMNS = "id, course_id, file_name, page_count, status, created_at";
+// detected_language (Story 3.4 review patch B4): the Course page passes it to the
+// Weak Point groups' source views, so the source text carries its own lang.
+const DOCUMENT_COLUMNS = "id, course_id, file_name, page_count, status, created_at, detected_language";
 
 /**
  * The Course's Documents, newest first. Empty for an unknown or foreign

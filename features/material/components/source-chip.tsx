@@ -11,15 +11,26 @@ import { useSourceView } from "../source-view-context";
 // small link button per referenced page ("s. 12"), each opening the source
 // view at its own page. The label stands in front of the buttons, not inside
 // them; each button's accessible name starts with its visible text ("s. 12,
-// åpne side 12"). These lists never mix Documents, so no Document name. UI
-// text, so lang="nb".
+// åpne side 12"). A list that mixes Documents (the Course page's Weak
+// Points, Story 3.4) passes `documentName`, and the label becomes
+// "Kilde: <dokumentnavn>," in front of the pages (DESIGN.md: "Kilde: Uke 5 –
+// Datamodellering, s. 12"); the material lists never mix Documents and
+// leave it out, so their chip is unchanged. UI text, so lang="nb".
+
+/** The label in front of the page buttons. */
+function chipLabel(documentName?: string): string {
+  return documentName ? `Kilde: ${documentName},` : "Kilde:";
+}
 
 export function SourceChip({
   sourcePages,
+  documentName,
   onOpen,
   className,
 }: {
   sourcePages: readonly number[];
+  /** Shown before the pages when the list mixes Documents (Story 3.4). */
+  documentName?: string;
   /** Called with the page and the clicked button (focus returns to it). */
   onOpen: (page: number, trigger: HTMLElement) => void;
   className?: string;
@@ -28,7 +39,7 @@ export function SourceChip({
   if (pages.length === 0) return null;
   return (
     <div lang="nb" className={cn("flex flex-wrap items-center gap-x-1 text-sm", className)}>
-      <span className="text-muted-foreground">Kilde:</span>
+      <span className="text-muted-foreground">{chipLabel(documentName)}</span>
       {pages.map((page) => {
         const { visible, label } = sourceChipText(page);
         return (
@@ -58,10 +69,13 @@ export function SourceChip({
  */
 export function ItemSourceChip({
   sourcePages,
+  documentName,
   item,
   className,
 }: {
   sourcePages: readonly number[];
+  /** Passed on to SourceChip (also in the plain-text form). */
+  documentName?: string;
   item?: ReactNode;
   className?: string;
 }) {
@@ -71,13 +85,14 @@ export function ItemSourceChip({
     if (pages.length === 0) return null;
     return (
       <p lang="nb" className={cn("text-sm text-muted-foreground", className)}>
-        Kilde: s. {pages.join(", ")}
+        {chipLabel(documentName)} s. {pages.join(", ")}
       </p>
     );
   }
   return (
     <SourceChip
       sourcePages={sourcePages}
+      documentName={documentName}
       className={className}
       onOpen={(page, trigger) => view.open(page, { item, trigger })}
     />

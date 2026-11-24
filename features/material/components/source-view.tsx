@@ -20,6 +20,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,6 +38,7 @@ import {
 import {
   SOURCE_VIEW_ATTRIBUTE,
   SourceViewContext,
+  type CloseSourceOptions,
   type OpenSourceOptions,
   type SourceViewControls,
 } from "../source-view-context";
@@ -125,6 +127,8 @@ type OpenState = {
 export function SourceViewProvider({
   document,
   title,
+  onBeforeOpen,
+  onDesktopOpenChange,
   children,
 }: {
   document: SourceDocument;
@@ -134,15 +138,37 @@ export function SourceViewProvider({
    * which also names the pinned item's region.
    */
   title?: string;
+  /**
+   * Story 3.4: called at the start of every open, before this view's state
+   * changes (the Course page closes every other group's view there, so only
+   * one is ever open).
+   */
+  onBeforeOpen?: () => void;
+  /**
+   * Story 3.4: true when the desktop split view opens, false when it closes
+   * (or the provider unmounts while it is open), so a page with several
+   * providers can hide the rest of itself, as the material pages do.
+   */
+  onDesktopOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const [state, setState] = useState<OpenState | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
+  // Set by close({ returnFocus: false }), cleared by the next open.
+  const skipReturnFocus = useRef(false);
+  const beforeOpen = useRef(onBeforeOpen);
+  const desktopOpenChange = useRef(onDesktopOpenChange);
+  useLayoutEffect(() => {
+    beforeOpen.current = onBeforeOpen;
+    desktopOpenChange.current = onDesktopOpenChange;
+  });
   const isDesktop = useIsDesktop();
   const titleId = useId();
 
   const open = useCallback((page: number, options: OpenSourceOptions = {}) => {
+    beforeOpen.current?.();
+    skipReturnFocus.current = false;
     const { item, trigger } = options;
     // A chip inside the view (the pinned item's) only switches the page;
     // focus still returns to the chip in the list that opened the view.
@@ -156,13 +182,19 @@ export function SourceViewProvider({
     }));
   }, []);
 
-  const close = useCallback(() => setState(null), []);
+  const close = useCallback((options?: CloseSourceOptions) => {
+    skipReturnFocus.current = options?.returnFocus === false;
+    setState(null);
+  }, []);
+  // The view's own ways out ("Lukk", Esc, the mobile Sheet): focus returns.
+  const dismiss = useCallback(() => close(), [close]);
 
   const setPage = useCallback((page: number) => {
     setState((previous) => (previous ? { ...previous, page } : previous));
   }, []);
 
   const restoreFocus = useCallback(() => {
+    if (skipReturnFocus.current) return;
     const target = returnFocus.current;
     if (target && target.isConnected) target.focus();
   }, []);
@@ -187,14 +219,23 @@ export function SourceViewProvider({
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
-      close();
+      dismiss();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, close]);
+  }, [isOpen, dismiss]);
 
-  const controls = useMemo<SourceViewControls>(() => ({ open }), [open]);
+  const controls = useMemo<SourceViewControls>(() => ({ open, close }), [open, close]);
   const desktopOpen = state !== null && isDesktop;
+
+  // Story 3.4: reported before paint, so the rest of the page is hidden in
+  // the same frame the split view appears in (and shown again on close).
+  useLayoutEffect(() => {
+    if (!desktopOpen) return;
+    const report = desktopOpenChange.current;
+    report?.(true);
+    return () => report?.(false);
+  }, [desktopOpen]);
 
   return (
     <SourceViewContext.Provider value={controls}>
@@ -228,14 +269,14 @@ export function SourceViewProvider({
                 page={state.page}
                 seq={state.seq}
                 onPageChange={setPage}
-                onClose={close}
+                onClose={dismiss}
               />
             </ResizablePanel>
           </ResizablePanelGroup>
         </div>
       )}
       {!isDesktop && (
-        <Sheet open={state !== null} onOpenChange={(next) => !next && close()}>
+        <Sheet open={state !== null} onOpenChange={(next) => !next && dismiss()}>
           {state && (
             <SheetContent
               side="bottom"
@@ -255,7 +296,7 @@ export function SourceViewProvider({
                 page={state.page}
                 seq={state.seq}
                 onPageChange={setPage}
-                onClose={close}
+                onClose={dismiss}
                 inSheet
               />
             </SheetContent>

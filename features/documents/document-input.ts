@@ -60,6 +60,8 @@ export type DocumentSummary = {
   course_id: string;
   file_name: string;
   page_count: number | null;
+  /** The language detected from the text when it became ready; null when unknown. */
+  detected_language: string | null;
   status: DocumentStatus;
   created_at: string;
 };

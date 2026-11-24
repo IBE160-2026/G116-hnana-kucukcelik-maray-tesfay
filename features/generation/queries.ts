@@ -98,8 +98,11 @@ function toVerificationStatus(value: string): VerificationStatus {
   return value === "verified" || value === "unverified" ? value : "pending";
 }
 
-/** The verification fields of a row, with its job's ended flag. */
-function verificationOf(
+/**
+ * The verification fields of a row, with its job's ended flag. Also used by
+ * the Weak Point list (Story 3.4), which shows the same badge.
+ */
+export function verificationOf(
   row: {
     generation_job_id: string;
     verification_status: string;
@@ -148,15 +151,15 @@ export async function getLatestJob(
 }
 
 /** What the item lists need from the job that wrote an item. */
-type JobInfo = { lang: ContentLanguage; ended: boolean };
+export type JobInfo ={ lang: ContentLanguage; ended: boolean };
 
 /**
  * The Output Language of each job that wrote the items (not the Document's
  * current settings) and whether the job has ended (completed, failed, or a
  * queued/running job that is stale), for the badge state (Story 2.5). One
- * read for all items.
+ * read for all items. Also used by the Weak Point list (Story 3.4).
  */
-async function jobInfos(
+export async function jobInfos(
   client: GenerationClient,
   jobIds: readonly string[],
   what: string,
