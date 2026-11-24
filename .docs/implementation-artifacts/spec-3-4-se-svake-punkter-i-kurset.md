@@ -2,7 +2,7 @@
 title: 'Story 3.4: Se svake punkter i kurset'
 type: 'feature'
 created: '2026-11-23'
-status: 'draft'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '7066c79'
 review_loop_iteration: 0
@@ -387,5 +387,11 @@ Pass 2 (2026-11-24, patchrunde), status per rettet rad:
 
 ## Verifisering
 
-*(fylles inn etter implementasjon: testresultater, manuell nettlestertesting, prod-verifisering,
-og PD-2-punktet for NFR12: kommando, dato, resultat)*
+- **Automatiske tester (2026-11-24, etter patch-runden):** `npm test` (bygg + vitest) 67 filer / 1286 tester grønne (enhet, jsdom, migrasjons-kildetest, strukturskanninger og isolasjonstester mot dev med ekte brukere); `npx tsc --noEmit` 0 feil; `npm run lint` 0 funn; `/courses/[courseId]` bygges som ◐.
+- **PD-2 / NFR12 (Beslutning 16):** kommando `npm run test:e2e`, dato 2026-11-24, resultat 1/1 bestått mot dev (Edge via `channel: "msedge"`, dev-sperren passert), 49,8 s totalt inkludert `next build`, 30,3 s for selve testen; falsk Anthropic-server `{"summaries":1,"key_concepts":1,"flashcards":1,"quiz":1,"other":0,"keyMismatch":0}`. Kjernesløyfen registrering → opplasting → generering → quiz → svakt punkt vist → riktig svar → svakt punkt borte; opprydding med 0 testbrukere, forsøk og svar etterpå.
+- **Pre-implementasjon på dev (2026-11-23):** 9/9 med to midlertidige testbrukere: select-strengen i Beslutning 3 med ekte svake punkter av begge typer, uten modellsvar; to dokumenter med identisk `file_name` holdt adskilt av `document_id`; sorteringen `algebra.pdf | algebra.pdf | Økonomi.pdf`; bruker B får 0 rader; nøstede fasitkolonner gir `42501`; `weak_point_detail` for flervalg og kortsvar, aldri `model_answer`; siste svar vinner; ubesvart, fremmed og ukjent gir `P0002` med samme melding; `anon` og `service_role` gir `42501`.
+- **Nettleser-smoketest etter implementasjon (2026-11-23):** 16/17 i headless Edge på et prod-bygg mot dev (tre dokumenter i samme kurs, flervalg og kortsvar, uverifisert og verifisert); det ene avviket var smoketestens egen regex (linjeskift før sideknappen i kildechipen), ikke appen. Plassering under «Last opp», nb-sortering av gruppene, merke og begrunnelse, kildechip «Kilde: Økonomi.pdf, s. 1», panel for flervalg og kortsvar uten modellsvar, fokus, symmetrisk panel/kildevisning på desktop og mobil, nedgang etter et ekte riktig quizsvar og tom tilstand.
+- **Tre-reviewer-runde og patch-runde (2026-11-24):** Blind Hunter, Edge Case Hunter og Verification Gap; 22 funn (B1–B5, E1–E7, V1–V14), alle rettet i patch-runden (Pass 2 i Review Triage Log) unntatt E6 (akseptert kjent begrensning, som 3.2 E1/V5) og V1 (dette Verifisering-punktet).
+- **Målrettet nettleser-sjekk etter patch-runden (2026-11-24):** alt grønt (19/23 i første kjøring; de fire røde var feil i smokescriptet, bekreftet med en ekstra kjøring og skjermbilde): `lang="en"`/`"nb"` på spørsmål, elevens kortsvar og kilderegionen, aldri `lang=""`; kildevisningen skjuler resten av kurssiden i full bredde (1400 px, ingen overflyt) og siden kommer tilbake etter Esc; merke og begrunnelse i panelet og den festede kopien; dobbeltklikk-vakten holder panelet åpent; aldri mer enn én kildevisning, på desktop og mobil.
+- **Prod (2026-11-24):** `npx supabase db push --dry-run` viste bare `20261123162137_weak_point_detail.sql`, den ekte pushen ga prod 21/21 uten avvik (dev også 21/21); merge `97bd2e8` deployet på Vercel (status success).
+- **Live prod-verifisering av bruker (2026-11-24):** listen med riktig antall og gruppering; verifiseringsmerke og begrunnelse både i listen og i panelet, for flervalg og kortsvar; kortsvar-panelet med «Svaret ditt», «Tilbakemelding» og verdikt, aldri modellsvar; kildechip med dokumentnavn; kildevisningen skjuler resten av siden i full bredde; symmetrisk panel/kildevisning-samspill; korrekt nedgang i antall svake punkter etter riktige svar (10 → 7 → 4).
