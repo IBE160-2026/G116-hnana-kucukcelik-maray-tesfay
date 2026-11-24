@@ -16,8 +16,23 @@ export type OpenSourceOptions = {
   trigger?: HTMLElement | null;
 };
 
+export type CloseSourceOptions = {
+  /**
+   * false: focus does not go back to the chip that opened the view, because
+   * something else takes it at once (Story 3.4: the Weak Point panel, or
+   * another group's source view). Default true.
+   */
+  returnFocus?: boolean;
+};
+
 export type SourceViewControls = {
   open: (page: number, options?: OpenSourceOptions) => void;
+  /**
+   * Closes the view (a no-op while it is closed). Story 3.4: the Weak Point
+   * panel closes the view before it opens (Decision 14), and opening one
+   * group's view closes every other group's view first (only one at a time).
+   */
+  close: (options?: CloseSourceOptions) => void;
 };
 
 export const SourceViewContext = createContext<SourceViewControls | null>(null);

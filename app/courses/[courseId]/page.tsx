@@ -6,6 +6,12 @@ import {
   failStaleExtracting,
   listDocuments,
 } from "@/features/documents";
+import {
+  CoursePageFrame,
+  HideWhileSourceView,
+  WeakPointsList,
+  listWeakPoints,
+} from "@/features/weak-points";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -28,15 +34,40 @@ async function CourseContent({ params }: { params: Params }) {
   // Best effort (never throws): a Document cut off while being read is
   // written as failed first, so its card shows "Slett".
   await failStaleExtracting(supabase);
-  const documents = await listDocuments(supabase, course.id);
+  // Story 3.4: the Weak Points (from the weak_points view) next to the
+  // Documents; both are per-request reads inside the page's Suspense.
+  const [documents, weakPoints] = await Promise.all([
+    listDocuments(supabase, course.id),
+    listWeakPoints(supabase, course.id),
+  ]);
+  // The source view of each Weak Point group: "Side N av M" and the source
+  // text's lang come from the Document list read above.
+  const pageCounts = Object.fromEntries(
+    documents.map((document) => [document.id, document.page_count]),
+  );
+  const detectedLanguages = Object.fromEntries(
+    documents.map((document) => [document.id, document.detected_language]),
+  );
 
+  // While a Weak Point group's desktop source view is open, everything
+  // else on the page is hidden (HideWhileSourceView, CoursePageFrame).
   return (
     <>
-      <h1 className="break-words text-2xl font-bold">{course.name}</h1>
-      <Button asChild className="self-start">
-        <Link href={`/courses/${course.id}/upload`}>Last opp</Link>
-      </Button>
-      <DocumentList courseId={course.id} documents={documents} />
+      <HideWhileSourceView>
+        <h1 className="break-words text-2xl font-bold">{course.name}</h1>
+        <Button asChild className="self-start">
+          <Link href={`/courses/${course.id}/upload`}>Last opp</Link>
+        </Button>
+      </HideWhileSourceView>
+      <WeakPointsList
+        data={weakPoints}
+        pageCounts={pageCounts}
+        detectedLanguages={detectedLanguages}
+        title={course.name}
+      />
+      <HideWhileSourceView>
+        <DocumentList courseId={course.id} documents={documents} />
+      </HideWhileSourceView>
     </>
   );
 }
@@ -45,19 +76,21 @@ export default function CoursePage({ params }: { params: Params }) {
   return (
     <main className="min-h-svh flex flex-col">
       <AppHeader />
-      <section className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-10">
-        <Link
-          href="/courses"
-          className="text-sm underline-offset-4 hover:underline"
-        >
-          Tilbake til kursene
-        </Link>
+      <CoursePageFrame>
+        <HideWhileSourceView>
+          <Link
+            href="/courses"
+            className="text-sm underline-offset-4 hover:underline"
+          >
+            Tilbake til kursene
+          </Link>
+        </HideWhileSourceView>
         <Suspense
           fallback={<p className="text-muted-foreground">Laster …</p>}
         >
           <CourseContent params={params} />
         </Suspense>
-      </section>
+      </CoursePageFrame>
     </main>
   );
 }

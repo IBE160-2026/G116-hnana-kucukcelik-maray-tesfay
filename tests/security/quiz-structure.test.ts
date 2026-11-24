@@ -243,8 +243,11 @@ describe("Story 3.2: quiz tables only in features/quiz (AD-9)", () => {
     expect(args.match(/p_\w+/g)).toEqual(["p_attempt_id", "p_question_id", "p_chosen_option"]);
   });
 
-  it("weak_points is not read by the app in this story", () => {
-    const offenders = sourceFiles().filter((file) => file !== TYPES && read(file).includes("weak_points"));
+  it("weak_points is read only by features/weak-points/queries.ts (Story 3.4)", () => {
+    const offenders = sourceFiles().filter(
+      (file) =>
+        file !== TYPES && file !== "features/weak-points/queries.ts" && code(file).includes("weak_points"),
+    );
     expect(offenders).toEqual([]);
   });
 

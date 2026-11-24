@@ -50,3 +50,9 @@ supabase/.branches/
 
 # written by `next dev` on every start
 AGENTS.md
+
+# Playwright (Story 3.4): results and reports are never committed
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/

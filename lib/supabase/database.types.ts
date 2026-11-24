@@ -773,6 +773,7 @@ export type Database = {
         }
         Returns: Json
       }
+      weak_point_detail: { Args: { p_question_id: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never
