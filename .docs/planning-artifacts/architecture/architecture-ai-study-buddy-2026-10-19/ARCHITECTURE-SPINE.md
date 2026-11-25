@@ -180,6 +180,7 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
   - **Verdicts on the server.**
     - `verdict` (`correct` | `partly_correct` | `incorrect`) is always computed on the server. The client sends only the chosen option or the answer text.
     - Correct options and model answers are sent to the client only after the answer is submitted.
+      - Exception (Story 4.1): `question_edit_detail(p_id)` (security definer, bound to `auth.uid()`, the caller's own Question only) returns the current `correct_option`, `explanation` and `model_answer` for the edit dialog; the UI calls it only when the student clicks "Rediger". A direct RPC call before an answer is accepted, since it returns only the caller's own answer key for the caller's own Question. It is the only such read; lists, the quiz before an answer and Weak Points before an answer still never send the answer key. A Question with any `question_answers` row can no longer be edited (`edit_question` raises `55000`).
     - A `question_answers` row (`attempt_id`, `question_id`, `user_id`, `verdict`, `answered_at`) is inserted only once its verdict exists. A failed AI evaluation stores nothing and returns an error.
   - **Weak Points.**
     - A Weak Point is a question whose latest answer is not `correct`.

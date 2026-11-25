@@ -1,4 +1,8 @@
 import {
+  DeleteItemButton,
+  EditFlashcardButton,
+  EditedByYou,
+  ItemFooter,
   ItemSourceChip,
   UnverifiedReason,
   VerificationBadge,
@@ -16,6 +20,9 @@ import type { FlashcardView } from "../queries";
 // Story 2.6: the source pages are a SourceChip at the bottom of the card,
 // which opens the source view with this card pinned next to the page
 // (Decision 7); the pinned copy's own chip only switches the page.
+// Story 4.1 + 4.2: "Rediger" and "Slett" next to the chip of each card (not
+// on the pinned copy), and "Redigert av deg" under the badge of an edited
+// card.
 
 export const EMPTY_FLASHCARDS = "Ingen flashcards ennå.";
 
@@ -42,6 +49,12 @@ export function FlashcardList({ cards }: { cards: FlashcardView[] }) {
               card={card}
               number={index + 1}
               chip={<ItemSourceChip sourcePages={card.sourcePages} item={pinned} />}
+              actions={
+                <>
+                  <EditFlashcardButton id={card.id} front={card.front} back={card.back} lang={card.lang} />
+                  <DeleteItemButton kind="flashcard" id={card.id} />
+                </>
+              }
             />
           </li>
         );
@@ -50,40 +63,48 @@ export function FlashcardList({ cards }: { cards: FlashcardView[] }) {
   );
 }
 
-/** One card: front, back, badge, reason and source chip. */
+/** One card: front, back, badge, reason, source chip and actions. */
 function FlashcardContent({
   card,
   number,
   chip,
+  actions,
 }: {
   card: FlashcardView;
   number: number;
   chip: ReactNode;
+  /** "Rediger" and "Slett"; left out on the pinned copy. */
+  actions?: ReactNode;
 }) {
   const unverified = card.verificationStatus === "unverified";
   return (
     <article className="flex flex-col gap-2" aria-label={`Kort ${number}`}>
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs uppercase text-muted-foreground">Forside</p>
-          <p className="font-medium" lang={card.lang}>
+          <p className="break-words font-medium" lang={card.lang}>
             {card.front}
           </p>
         </div>
-        <VerificationBadge
-          status={card.verificationStatus}
-          jobEnded={card.jobEnded}
-          editedByUser={card.editedByUser}
-        />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <VerificationBadge
+            status={card.verificationStatus}
+            jobEnded={card.jobEnded}
+            editedByUser={card.editedByUser}
+          />
+          <EditedByYou status={card.verificationStatus} jobEnded={card.jobEnded} editedByUser={card.editedByUser} />
+        </div>
       </div>
       <div>
         <p className="text-xs uppercase text-muted-foreground">Bakside</p>
-        <p lang={card.lang}>{card.back}</p>
+        <p className="break-words" lang={card.lang}>
+          {card.back}
+        </p>
       </div>
       {unverified && card.unverifiedReason && (
         <UnverifiedReason reason={card.unverifiedReason} lang={card.lang} />
       )}
-      {chip}
+      <ItemFooter chip={chip} actions={actions} />
     </article>
   );
 }

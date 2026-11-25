@@ -396,6 +396,66 @@ export async function listQuizQuestions(
 }
 
 /**
+ * A Question as the Questions list shows it (Story 4.1 + 4.2, spec-4
+ * decision 9): the text and the badge only. Like QuizQuestionView it never
+ * carries the answer key, the options, the source pages or the unverified
+ * reason (`unverifiedReason` is always null); the edit dialog loads those
+ * itself. `hasAnswers`: the Question has at least one stored answer, so
+ * "Rediger" is disabled (decision 12).
+ */
+export type QuestionListView = VerificationView & {
+  id: string;
+  type: QuizQuestionType;
+  question: string;
+  lang: ContentLanguage;
+  hasAnswers: boolean;
+};
+
+/** The columns listQuestions names: none that gives the answer away. */
+export const QUESTION_LIST_SELECT =
+  "id, generation_job_id, position, type, question, verification_status, edited_by_user";
+
+/**
+ * The embedded count of each Question's answers (review B1/E4): one number
+ * per Question row, so the read stays bounded by the Question count (never
+ * one row per answer, which grew with every attempt and could be cut by
+ * PostgREST's max_rows). Names no answer column.
+ */
+export const QUESTION_ANSWER_COUNT = "answers:question_answers(count)";
+
+/**
+ * The Document's Questions (both types) in stored order for the Questions
+ * list, each with the embedded count of its answers: hasAnswers is a count
+ * above zero.
+ */
+export async function listQuestions(
+  client: GenerationClient,
+  documentId: string,
+): Promise<QuestionListView[]> {
+  const { data, error } = await client
+    .from("questions")
+    .select(`${QUESTION_LIST_SELECT}, ${QUESTION_ANSWER_COUNT}`)
+    .eq("document_id", documentId)
+    .order("position");
+  if (error) throw new Error(`listQuestions failed: ${error.code}`);
+  const rows = data ?? [];
+  const jobs = await jobInfos(
+    client,
+    rows.map((row) => row.generation_job_id),
+    "listQuestions",
+  );
+  return rows.map(({ answers, ...row }) => ({
+    id: row.id,
+    type: row.type === "short_answer" ? "short_answer" : "multiple_choice",
+    question: row.question,
+    lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
+    hasAnswers: (answers[0]?.count ?? 0) > 0,
+    // unverified_reason is not read for the list (decision 9).
+    ...verificationOf({ ...row, unverified_reason: null }, jobs),
+  }));
+}
+
+/**
  * How many quiz Questions (multiple choice or short answer) the Document
  * has now, for "Ta quiz" on the Document page and the startQuiz guard
  * (Story 3.2, Decision 3; Story 3.3, Decision 10). A head count on the id

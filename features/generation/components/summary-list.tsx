@@ -1,4 +1,8 @@
 import {
+  DeleteItemButton,
+  EditSummaryPointButton,
+  EditedByYou,
+  ItemFooter,
   ItemSourceChip,
   UnverifiedReason,
   VerificationBadge,
@@ -17,6 +21,9 @@ import type { ContentLanguage, SummaryPointView, SummarySectionView } from "../q
 // Story 2.6: the source pages are a SourceChip at the bottom of the card,
 // which opens the source view with this card pinned next to the page
 // (Decision 7); the pinned copy's own chip only switches the page.
+// Story 4.1 + 4.2: "Rediger" and "Slett" next to the chip of each card (not
+// on the pinned copy), and "Redigert av deg" under the badge of an edited
+// point.
 
 export const EMPTY_SUMMARIES = "Ingen sammendrag ennå.";
 
@@ -64,6 +71,12 @@ export function SummaryList({ sections }: { sections: SummarySectionView[] }) {
                     point={point}
                     lang={section.lang}
                     chip={<ItemSourceChip sourcePages={point.sourcePages} item={pinned} />}
+                    actions={
+                      <>
+                        <EditSummaryPointButton id={point.id} text={point.text} lang={section.lang} />
+                        <DeleteItemButton kind="summary_point" id={point.id} />
+                      </>
+                    }
                   />
                 </li>
               );
@@ -75,31 +88,37 @@ export function SummaryList({ sections }: { sections: SummarySectionView[] }) {
   );
 }
 
-/** One point's card content: text, badge, reason and source chip. */
+/** One point's card content: text, badge, reason, source chip and actions. */
 function SummaryPointContent({
   point,
   lang,
   chip,
+  actions,
 }: {
   point: SummaryPointView;
   lang: ContentLanguage;
   chip: ReactNode;
+  /** "Rediger" and "Slett"; left out on the pinned copy. */
+  actions?: ReactNode;
 }) {
   const unverified = point.verificationStatus === "unverified";
   return (
     <>
       <div className="flex items-start justify-between gap-3">
-        <p>{point.text}</p>
-        <VerificationBadge
-          status={point.verificationStatus}
-          jobEnded={point.jobEnded}
-          editedByUser={point.editedByUser}
-        />
+        <p className="min-w-0 break-words">{point.text}</p>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <VerificationBadge
+            status={point.verificationStatus}
+            jobEnded={point.jobEnded}
+            editedByUser={point.editedByUser}
+          />
+          <EditedByYou status={point.verificationStatus} jobEnded={point.jobEnded} editedByUser={point.editedByUser} />
+        </div>
       </div>
       {unverified && point.unverifiedReason && (
         <UnverifiedReason reason={point.unverifiedReason} lang={lang} />
       )}
-      {chip}
+      <ItemFooter chip={chip} actions={actions} />
     </>
   );
 }

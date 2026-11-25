@@ -73,7 +73,8 @@ import {
 // (correct_option, explanation, model_answer) and select * are refused to
 // the authenticated role even on its own rows; B cannot read A's questions;
 // replace_material refuses quiz on a job that did not plan it; students
-// cannot insert, update or delete any material table or ai_calls. Every
+// cannot insert or update any material table or write ai_calls (Story 4.2:
+// they may delete their own material rows, and only those). Every
 // runJob here goes through runMocked, so no test can reach the real Claude
 // API.
 
@@ -2122,7 +2123,7 @@ describe("generation: user B against user A's data", () => {
     }
   });
 
-  it("students cannot write, change or delete key concepts or flashcards directly", async () => {
+  it("students cannot write or change key concepts or flashcards directly, nor delete another student's", async () => {
     for (const user of [userA, userB]) {
       const concept = await user.client.from("key_concepts").insert({
         user_id: user.id,
@@ -2145,7 +2146,8 @@ describe("generation: user B against user A's data", () => {
       });
       expect(card.error?.code).toBe("42501");
     }
-    // Select-only for authenticated: no update or delete grant either.
+    // No update grant for authenticated. Story 4.2 added a delete grant
+    // (FR29); RLS limits it to the caller's own rows, so B deletes nothing.
     const update = await userB.client
       .from("flashcards")
       .update({ front: "hacked" })
@@ -2154,13 +2156,18 @@ describe("generation: user B against user A's data", () => {
     const remove = await userB.client
       .from("key_concepts")
       .delete()
-      .eq("document_id", otherDocumentA);
-    expect(remove.error?.code).toBe("42501");
+      .eq("document_id", otherDocumentA)
+      .select("id");
+    expect(remove.error).toBeNull();
+    expect(remove.data).toEqual([]);
     expect((await listFlashcards(userA.client, otherDocumentA)).length).toBeGreaterThan(0);
     expect((await listKeyConcepts(userA.client, otherDocumentA)).length).toBeGreaterThan(0);
   });
 
-  it("Story 2.4: students cannot insert, update or delete on any material table or ai_calls, even their own rows", async () => {
+  // Story 4.2 (FR29) granted delete on the four material tables: owners may
+  // now delete their own rows (tests/isolation/material-edit.test.ts), so
+  // those four deletes are no longer refused here.
+  it("Story 2.4: students cannot insert or update any material table, nor update or delete ai_calls, even their own rows", async () => {
     const admin = testAdminClient();
     const own = await admin
       .from("questions")
@@ -2202,18 +2209,15 @@ describe("generation: user B against user A's data", () => {
     const before = await counts();
     expect(before.questions).toBe(10);
 
-    // Updates and deletes by the owner on its own rows.
+    // Updates by the owner on its own rows (edits go through the Story 4.1
+    // RPCs only), and ai_calls writes.
     const writes = [
       () => userA.client.from("summary_points").update({ text: "x" }).eq("document_id", otherDocumentA),
-      () => userA.client.from("summary_points").delete().eq("document_id", otherDocumentA),
       () => userA.client.from("key_concepts").update({ term: "x" }).eq("document_id", otherDocumentA),
-      () => userA.client.from("key_concepts").delete().eq("document_id", otherDocumentA),
       () => userA.client.from("flashcards").update({ front: "x" }).eq("document_id", otherDocumentA),
-      () => userA.client.from("flashcards").delete().eq("document_id", otherDocumentA),
       () => userA.client.from("questions").update({ question: "x?" }).eq("document_id", otherDocumentA),
       () => userA.client.from("questions").update({ correct_option: 0 }).eq("document_id", otherDocumentA),
       () => userA.client.from("questions").update({ edited_by_user: true }).eq("document_id", otherDocumentA),
-      () => userA.client.from("questions").delete().eq("document_id", otherDocumentA),
       () => userA.client.from("ai_calls").update({ model: "x" }).eq("user_id", userA.id),
       () => userA.client.from("ai_calls").delete().eq("user_id", userA.id),
     ];

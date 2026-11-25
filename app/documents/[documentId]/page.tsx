@@ -140,6 +140,16 @@ async function DocumentContent({ params }: { params: Params }) {
                 )
               );
             })}
+            {quizQuestionCount > 0 && (
+              <li>
+                <Link
+                  href={`/documents/${document.id}/sporsmal`}
+                  className="underline underline-offset-4"
+                >
+                  Åpne spørsmålene
+                </Link>
+              </li>
+            )}
             <StartQuizItem documentId={document.id} questionCount={quizQuestionCount} />
           </ul>
         </nav>

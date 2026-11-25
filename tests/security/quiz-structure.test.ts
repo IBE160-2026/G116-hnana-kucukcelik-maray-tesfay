@@ -207,11 +207,31 @@ describe("Story 3.2: quiz tables only in features/quiz (AD-9)", () => {
     "only features/quiz/ (and the generated types) use %s in code",
     (name) => {
       const offenders = sourceFiles().filter(
-        (file) => !file.startsWith("features/quiz/") && file !== TYPES && code(file).includes(name),
+        (file) =>
+          !file.startsWith("features/quiz/") &&
+          file !== TYPES &&
+          // Story 4.1 (spec-4 decision 12): listQuestions reads which
+          // Questions have an answer (question_id only), checked below.
+          !(name === "question_answers" && file === "features/generation/queries.ts") &&
+          code(file).includes(name),
       );
       expect(offenders).toEqual([]);
     },
   );
+
+  it("Story 4.1: outside features/quiz, question_answers is named once, as the embedded count in listQuestions (no answer column)", () => {
+    const source = code("features/generation/queries.ts");
+    const uses = [...source.matchAll(/question_answers/g)];
+    expect(uses).toHaveLength(1);
+    // Review B1/E4: one count per Question row (bounded), never a read of the answer rows.
+    expect(source).toContain('export const QUESTION_ANSWER_COUNT = "answers:question_answers(count)";');
+    expect(source).not.toMatch(/from\(\s*["']question_answers["']\s*\)/);
+    const body = source.slice(
+      source.indexOf("export async function listQuestions"),
+      source.indexOf("export async function countQuizQuestions"),
+    );
+    expect(body).toMatch(/\.from\("questions"\)\s*\.select\(`\$\{QUESTION_LIST_SELECT\}, \$\{QUESTION_ANSWER_COUNT\}`\)/);
+  });
 
   it("quiz_attempts is inserted only by startQuiz and never updated, upserted or deleted", () => {
     const insert = /from\(\s*["']quiz_attempts["']\s*\)\s*\.insert\b/;

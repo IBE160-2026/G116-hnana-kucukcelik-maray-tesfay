@@ -22,3 +22,15 @@ export type { SourceDocument } from "./source-document";
 // Story 3.4: the Weak Point list closes a group's view before its panel opens.
 export { useSourceView } from "./source-view-context";
 export type { CloseSourceOptions, SourceViewControls } from "./source-view-context";
+// Story 4.1 + 4.2: "Rediger" / "Slett" on single items (FR28, FR29).
+export {
+  EditFlashcardButton,
+  EditKeyConceptButton,
+  EditQuestionButton,
+  EditSummaryPointButton,
+} from "./components/edit-item-dialog";
+export { DeleteItemButton } from "./components/delete-item-button";
+export type { MaterialItemKind } from "./components/delete-item-button";
+export { EditedByYou } from "./components/edited-by-you";
+export { ItemFooter } from "./components/item-footer";
+export { MATERIAL_EDIT_TEXT } from "./messages";
