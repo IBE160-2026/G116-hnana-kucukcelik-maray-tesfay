@@ -11,6 +11,7 @@ export {
   listFlashcards,
   listKeyConcepts,
   listMaterialKinds,
+  listQuestions,
   listQuizQuestions,
   listSummarySections,
   verificationOf,
@@ -23,6 +24,7 @@ export type {
   JobInfo,
   JobStatus,
   KeyConceptView,
+  QuestionListView,
   QuizQuestionType,
   QuizQuestionView,
   SummaryPointView,
@@ -53,3 +55,4 @@ export type {
 export { SummaryList } from "./components/summary-list";
 export { KeyConceptList } from "./components/key-concept-list";
 export { EMPTY_FLASHCARDS, FlashcardList } from "./components/flashcard-list";
+export { EMPTY_QUESTIONS, QuestionList } from "./components/question-list";

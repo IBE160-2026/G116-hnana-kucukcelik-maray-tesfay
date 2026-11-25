@@ -1,4 +1,8 @@
 import {
+  DeleteItemButton,
+  EditKeyConceptButton,
+  EditedByYou,
+  ItemFooter,
   ItemSourceChip,
   UnverifiedReason,
   VerificationBadge,
@@ -16,6 +20,9 @@ import type { KeyConceptView } from "../queries";
 // The badges show the state at page load (decision 3). Story 2.6: the
 // source pages are a SourceChip at the bottom of the card, which opens the
 // source view with this card pinned next to the page (Decision 7).
+// Story 4.1 + 4.2: "Rediger" and "Slett" next to the chip of each card (not
+// on the pinned copy), and "Redigert av deg" under the badge of an edited
+// concept.
 
 export const EMPTY_KEY_CONCEPTS = "Ingen nøkkelbegreper ennå.";
 
@@ -46,6 +53,17 @@ export function KeyConceptList({ concepts }: { concepts: KeyConceptView[] }) {
             <KeyConceptContent
               concept={concept}
               chip={<ItemSourceChip sourcePages={concept.sourcePages} item={pinned} />}
+              actions={
+                <>
+                  <EditKeyConceptButton
+                    id={concept.id}
+                    term={concept.term}
+                    definition={concept.definition}
+                    lang={concept.lang}
+                  />
+                  <DeleteItemButton kind="key_concept" id={concept.id} />
+                </>
+              }
             />
           </div>
         );
@@ -54,22 +72,32 @@ export function KeyConceptList({ concepts }: { concepts: KeyConceptView[] }) {
   );
 }
 
-/** One concept's dt/dd content: term, badge, definition, reason, chip. */
-function KeyConceptContent({ concept, chip }: { concept: KeyConceptView; chip: ReactNode }) {
+/** One concept's dt/dd content: term, badge, definition, reason, chip and actions. */
+function KeyConceptContent({
+  concept,
+  chip,
+  actions,
+}: {
+  concept: KeyConceptView;
+  chip: ReactNode;
+  /** "Rediger" and "Slett"; left out on the pinned copy. */
+  actions?: ReactNode;
+}) {
   const unverified = concept.verificationStatus === "unverified";
   return (
     <>
-      <dt className="font-medium" lang={concept.lang}>
+      <dt className="min-w-0 break-words font-medium" lang={concept.lang}>
         {concept.term}
       </dt>
-      <dd>
+      <dd className="flex flex-col items-end gap-1">
         <VerificationBadge
           status={concept.verificationStatus}
           jobEnded={concept.jobEnded}
           editedByUser={concept.editedByUser}
         />
+        <EditedByYou status={concept.verificationStatus} jobEnded={concept.jobEnded} editedByUser={concept.editedByUser} />
       </dd>
-      <dd className="col-span-2" lang={concept.lang}>
+      <dd className="col-span-2 min-w-0 break-words" lang={concept.lang}>
         {concept.definition}
       </dd>
       {unverified && concept.unverifiedReason && (
@@ -77,7 +105,9 @@ function KeyConceptContent({ concept, chip }: { concept: KeyConceptView; chip: R
           <UnverifiedReason reason={concept.unverifiedReason} lang={concept.lang} />
         </dd>
       )}
-      <dd className="col-span-2">{chip}</dd>
+      <dd className="col-span-2">
+        <ItemFooter chip={chip} actions={actions} />
+      </dd>
     </>
   );
 }

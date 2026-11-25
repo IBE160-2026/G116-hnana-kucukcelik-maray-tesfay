@@ -61,8 +61,8 @@ development_status:
   epic-3-retrospective: optional
 
   epic-4: backlog
-  4-1-redigere-studiemateriell: backlog
-  4-2-slette-enkeltelementer: backlog
+  4-1-redigere-studiemateriell: in-progress
+  4-2-slette-enkeltelementer: in-progress
   epic-4-retrospective: optional
 
   epic-5: backlog

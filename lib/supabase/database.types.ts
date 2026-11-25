@@ -706,6 +706,9 @@ export type Database = {
       }
     }
     Functions: {
+      _material_collapse: { Args: { t: string }; Returns: string }
+      _material_normalise: { Args: { t: string }; Returns: string }
+      _material_trim: { Args: { t: string }; Returns: string }
       answer_question: {
         Args: {
           p_attempt_id: string
@@ -714,6 +717,30 @@ export type Database = {
         }
         Returns: Json
       }
+      edit_flashcard: {
+        Args: { p_back: string; p_front: string; p_id: string }
+        Returns: Json
+      }
+      edit_key_concept: {
+        Args: { p_definition: string; p_id: string; p_term: string }
+        Returns: Json
+      }
+      edit_question: {
+        Args: {
+          p_correct_option: number
+          p_explanation: string
+          p_id: string
+          p_model_answer: string
+          p_options: string[]
+          p_question: string
+        }
+        Returns: Json
+      }
+      edit_summary_point: {
+        Args: { p_id: string; p_text: string }
+        Returns: Json
+      }
+      question_edit_detail: { Args: { p_id: string }; Returns: Json }
       quiz_attempt_finish: {
         Args: { p_attempt_id: string; p_user_id: string }
         Returns: {
