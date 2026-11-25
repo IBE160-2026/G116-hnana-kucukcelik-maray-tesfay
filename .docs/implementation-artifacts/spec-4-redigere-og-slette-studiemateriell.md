@@ -2,7 +2,7 @@
 spec: spec-4-redigere-og-slette-studiemateriell
 stories: ["4.1 Redigere studiemateriell", "4.2 Slette enkeltelementer"]
 epic: 4
-status: frozen
+status: 'done'
 version: v2.1
 baseline_commit: '4ea1823'
 frs: [FR28, FR29]
@@ -281,3 +281,13 @@ Pass 2 (2026-11-25, patchrunde), status per rettet rad:
 - **V12** — rettet (bare tester; atferden stemmer med beslutning 13/del 6). Bevis: `material-edit.test.ts` «V12: …» (svar og «Hopp over» på slettet spørsmål → `MESSAGE_QUESTION_NOT_FOUND`, forsøket kan ikke avsluttes, `loadQuiz` gir tilstanden som vises som `MESSAGE_QUIZ_GONE`, poeng `null`; `markFlashcard` på slettet kort → `MESSAGE_CARD_NOT_FOUND`).
 
 ## Verifisering
+
+- **Prod, menneskelig verifisering (2026-11-25):** i ekte nettleser mot prod (`aistudybuddy-plum.vercel.app`), med en ekte bruker og et ekte dokument, etter migrasjonen `20261125115808_material_edit.sql` (prod 22/22) og merge `3506d99` (Vercel success):
+  - **Sammendrag:** redigering med endring ga «Redigert av deg» og riktig merketekst; «Redigert før sjekken ble ferdig.» vist riktig for et pending og redigert element; sletting virket.
+  - **Nøkkelbegrep:** duplikat («DATABASE» mot eksisterende «database») ga «Dette finnes allerede i dokumentet.», bekreftet med skjermbilde.
+  - **Flashcard:** redigering virket; et slettet kort forsvant fra repetisjonen.
+  - **Spørsmål:** `/sporsmal` viser ingen fasit; flervalg-dialogen viste alternativer, riktig svar og forklaring korrekt; kortsvar-dialogen viste «Fasitsvar» korrekt; besvarte spørsmål viste «Besvart — kan ikke redigeres» for alle fire synlige spørsmål.
+  - **Sletting av et besvart spørsmål:** spørsmålet forsvant både fra quizen (fra 10 til 9 spørsmål) og fra svake punkter på kurssiden.
+- **Automatiske tester (2026-11-25, etter patchrunden):** `npm test` (bygg + vitest, inkl. isolasjonstester mot dev) 73 filer / 1462 tester grønne; `npx tsc --noEmit` 0; `npm run lint` 0; `npm run test:e2e` 1/1 (31,0 s test, 53,0 s totalt, falsk server `keyMismatch: 0`).
+- **Database:** pre-implementasjon på dev 13/13 og kappløpsbevis (grounding mot redigering 16/16 lukket; svar mot redigering dokumentert som kjent begrensning); hjelperne bevist identiske med JavaScript for alle mellomromstegn (35/35, og permanent i `material-edit.test.ts` «V2/V8»); prod: dry-run viste bare `20261125115808_material_edit.sql`, ekte push ga 22/22 uten avvik, lesesjekk av rettighetene i prod lik dev; dev 22/22.
+- **Nettleser mot dev (2026-11-25):** smoketest 26/26 etter implementasjonen, og målrettet sjekk etter patchrunden (E1 lagre uten endring, E3 låst tilstand etter `55000` med dialogen montert gjennom revalideringen, B4a `aria-disabled` nåbar med Tab, B4b, E8, E11 ved 320 px, fokus etter Esc og lagring), alt grønt.
