@@ -2,7 +2,7 @@
 spec: spec-5-1-regenerere-ett-materiell
 stories: ["5.1 Regenerere én type materiell"]
 epic: 5
-status: frozen
+status: 'done'
 baseline_commit: '06c01e7'
 version: v2.3
 frs: [FR16]
@@ -238,3 +238,12 @@ Pass 2 (2026-11-26, patchrunde), status per rad:
 - **V9** — rettet: `regenerate-form.test.tsx` («Avbryt» ignoreres mens «Fortsett» pågår, feil fra retry-dialogens «Fortsett» inline med `role="alert"`, tittelen «Du har redigert 1 element som blir erstattet. Fortsette?» rendret, piltaster i «Hvilken type?», inline feil i skjemaet i regenereringstilstand).
 
 ## Verifisering
+
+- **Prod, menneskelig verifisering (2026-11-26):** i ekte nettleser mot prod (`aistudybuddy-plum.vercel.app`), etter migrasjonen `20261125182351_regenerate_material.sql` (prod 23/23) og merge `d2e7c2c` (Vercel success):
+  - **Typevalget** («Hvilken type?» med «Lag på nytt») vises bare på dokumenter med eksisterende materiell; nye dokumenter viser fortsatt «Lag studiemateriell» uten typevalg (beslutning 12).
+  - **Detaljnivå** vises bare for «Alt» og «Sammendrag»; for «Flashcards» vises språket som ren tekst, uten detaljnivå (beslutning 9, 17).
+  - **Regenerering uten redigeringer** går rett i jobb uten dialog, med den generelle ferdigteksten «Studiemateriellet er klart.» (jobb med én type, ingen tall; beslutning 11, 16).
+  - **Redigeringskonflikt:** dialogen «Du har redigert 1 element som blir erstattet. Fortsette?» vises riktig, og etter «Fortsett» fullførte en «Alt»-jobb med full telletekst, siden den planla både flashcards og quiz (beslutning 1, 11).
+- **Automatiske tester (2026-11-26, etter patchrunden):** `npm test` (bygg + vitest, inkl. isolasjonstester mot dev) 78 filer / 1617 tester grønne; `npx tsc --noEmit` 0; `npm run lint` 0; `npm run test:e2e` 1/1. Kjøringer like etter hverandre traff Supabase Auths registreringsgrense (`over_request_rate_limit`, logget i `deferred-work.md` som testinfrastruktur); en kjøring etter 8 minutters pause var helt grønn.
+- **Database:** pre-implementasjon på dev 10/10 (inkl. kappløpsbevis R1/R2/C2 med åpne transaksjoner); etter review-rettelsene 6/6 på dev med data fra før migrasjonen (H3-overgangen, H1-grensen på 5 med `AS106`, E4 uten vranglås mot sletting av dokumentet); prod: dry-run viste bare `20261125182351_regenerate_material.sql`, ekte push ga 23/23 uten avvik, og en lesesjekk etterpå viste at overgangen traff nøyaktig de 8 jobbene og det ene redigerte sammendragspunktet, at `authenticated` ikke har insert på `generation_jobs`, og at bare én `retry_generation_job` finnes; dev 23/23.
+- **Nettleser mot dev (2026-11-26, falsk Anthropic-server, ingen ekte Claude-kall):** smoketest 11/11 etter implementasjonen (typevalg, felt per valg, dialog N=1 og N=2, «Avbryt» uten jobb, [flashcards, grounding] med merker nullstilt og andre typer urørt, to steg og generell ferdigtekst, quiz uten dialog med dokumentets innstillinger uendret, «Prøv igjen» etter `edit_conflict`), og målrettet sjekk etter patchrunden 6/6 (H1 grensetekst uten «Prøv igjen» ved 5, «Prøv igjen» ved 4; H3 gammel jobb med redigering → `edit_conflict` uten dialog, så dialog «1 element» og fullført jobb med `conflict_retry_count` 1).
