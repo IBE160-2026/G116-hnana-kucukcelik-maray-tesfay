@@ -76,7 +76,14 @@ type Answers = {
   markDone?: { id: string }[];
   /** Story 2.5 review: an error for the documents read. */
   documentError?: unknown;
+  /** Story 5.1: rows edited after the baseline, per table (the pre-check's head count). */
+  editedAfter?: Record<string, number>;
+  /** Story 5.1: an error for the pre-check's read. */
+  precheckError?: unknown;
 };
+
+/** Story 5.1: the edit pre-check (a head count filtered on edited_at > baseline). */
+const isPrecheck = (c: GenCall) => c.head === true && c.filters.some(([m]) => m === "gt");
 
 const MATERIAL_TABLES = ["summary_points", "key_concepts", "flashcards", "questions"];
 
@@ -111,6 +118,10 @@ function respond(answers: Answers = {}) {
   let grounding = false;
   return (call: GenCall): GenResponse => {
     if (call.op === "rpc") return { error: a.rpcError };
+    if (isPrecheck(call)) {
+      if (answers.precheckError) return { error: answers.precheckError };
+      return { data: null, count: answers.editedAfter?.[call.table] ?? 0 };
+    }
     if (MATERIAL_TABLES.includes(call.table)) {
       grounding = true;
       if (call.op === "select") {
@@ -1304,5 +1315,122 @@ describe("runJob: grounding step (Story 2.5)", () => {
     expect(written).toEqual(["f1", "f2", "q1"]);
     expect(second.log.filter(isStepsDone)).toHaveLength(1);
     expect(updates(second.log).at(-1)).toMatchObject({ status: "completed" });
+  });
+});
+
+describe("runJob: edit conflicts (Story 5.1, AD-11)", () => {
+  const BASELINE = "2026-11-25T10:00:00.000Z";
+  const jobWith = (planned: string[], over: Record<string, unknown> = {}) => ({
+    id: JOB,
+    user_id: USER,
+    document_id: DOCUMENT,
+    status: "queued",
+    detail_level: "standard",
+    output_language: "nb",
+    planned_steps: planned,
+    edit_baseline_at: BASELINE,
+    ...over,
+  });
+  const ALL = ["summaries", "key_concepts", "flashcards", "quiz", "grounding"];
+
+  it("reads edit_baseline_at with the job", async () => {
+    const { promise, log } = setupThree({ job: jobWith(["quiz", "grounding"]) });
+    await promise;
+    expect(log[0].columns).toContain("edit_baseline_at");
+  });
+
+  it("a [quiz, grounding] job pre-checks only quiz before its Claude call, then replaces it", async () => {
+    const { promise, log, gen, genConcepts, genCards, genQuiz } = setupThree({
+      job: jobWith(["quiz", "grounding"]),
+    });
+    await promise;
+    const prechecks = log.filter(isPrecheck);
+    expect(prechecks.map((c) => c.table)).toEqual(["questions"]);
+    expect(prechecks[0].filters).toEqual([
+      ["eq", "document_id", DOCUMENT],
+      ["eq", "user_id", USER],
+      ["gt", "edited_at", BASELINE],
+    ]);
+    expect(log.indexOf(prechecks[0])).toBeLessThan(log.findIndex((c) => c.op === "rpc"));
+    expect(rpcKinds(log)).toEqual(["quiz"]);
+    expect(genQuiz).toHaveBeenCalledTimes(1);
+    for (const fn of [gen, genConcepts, genCards]) expect(fn).not.toHaveBeenCalled();
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed", failure_code: null });
+  });
+
+  it("an edit after the baseline is found before the call: no Claude call, nothing written, failed edit_conflict", async () => {
+    const { promise, log, gen, genConcepts, genCards, genQuiz } = setupThree({
+      job: jobWith(ALL),
+      editedAfter: { flashcards: 1 },
+    });
+    await promise;
+    // summaries and key_concepts run; flashcards stops before its call.
+    expect(gen).toHaveBeenCalledTimes(1);
+    expect(genConcepts).toHaveBeenCalledTimes(1);
+    expect(genCards).not.toHaveBeenCalled();
+    expect(genQuiz).not.toHaveBeenCalled();
+    expect(rpcKinds(log)).toEqual(["summaries", "key_concepts"]);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_EDIT_CONFLICT,
+      failure_code: "edit_conflict",
+    });
+    expect(logged().some((l) => JSON.parse(l).event === "job_edit_conflict")).toBe(true);
+  });
+
+  it("AS104 from replace_material (an edit during the call) → failed edit_conflict", async () => {
+    const { promise, log, genQuiz } = setupThree({
+      job: jobWith(["quiz", "grounding"]),
+      rpcError: { code: "AS104", message: "replace_material: edited after the job was created" },
+    });
+    await promise;
+    expect(genQuiz).toHaveBeenCalledTimes(1);
+    expect(rpcKinds(log)).toEqual(["quiz"]);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_EDIT_CONFLICT,
+      failure_code: "edit_conflict",
+    });
+  });
+
+  it("any other replace_material error stays a save failure (error)", async () => {
+    const { promise, log } = setupThree({
+      job: jobWith(["quiz", "grounding"]),
+      rpcError: { code: "22023" },
+    });
+    await promise;
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_SAVE_FAILED,
+      failure_code: "error",
+    });
+  });
+
+  it("a failed pre-check read is logged and the step goes on (replace_material still guards)", async () => {
+    const { promise, log, genQuiz } = setupThree({
+      job: jobWith(["quiz", "grounding"]),
+      precheckError: { code: "XX000" },
+    });
+    await promise;
+    expect(genQuiz).toHaveBeenCalledTimes(1);
+    expect(rpcKinds(log)).toEqual(["quiz"]);
+    expect(logged().some((l) => JSON.parse(l).event === "job_edit_precheck_failed")).toBe(true);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("grounding is never pre-checked (it writes only the job's own, unedited rows)", async () => {
+    const { promise, log } = setupThree({
+      job: jobWith(["grounding"]),
+      editedAfter: { summary_points: 3, key_concepts: 3, flashcards: 3, questions: 3 },
+    });
+    await promise;
+    expect(log.filter(isPrecheck)).toEqual([]);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("the reason text is the spec's (section 5)", () => {
+    expect(messages.REASON_EDIT_CONFLICT).toBe(
+      "Noe av materiellet ble redigert mens det ble laget på nytt. Prøv igjen for å bekrefte.",
+    );
   });
 });

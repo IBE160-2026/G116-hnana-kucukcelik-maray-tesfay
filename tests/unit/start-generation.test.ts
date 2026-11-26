@@ -8,7 +8,10 @@ import {
 
 // startGenerationWith (features/generation/start.ts) and the startGeneration
 // Server Action, with a fake client: the order of the checks (input → user
-// → notice → Document → stale jobs → daily cap → settings → job → after),
+// → notice → Document → stale jobs → daily cap → start_generation_job →
+// after; Story 5.1: the RPC creates the job and saves the settings, and may
+// answer ConfirmationNeeded), regenerateMaterialWith / regenerateMaterial
+// (Story 5.1),
 // every refusal message, stale marking and the cap boundary at Oslo
 // midnight. The real database is covered by tests/isolation/generation.test.ts.
 
@@ -21,9 +24,11 @@ const { revalidatePath } = await import("next/cache");
 const { after } = await import("next/server");
 const { createClient } = await import("@/lib/supabase/server");
 const { runJob } = await import("@/features/generation/runner");
-const { formState } = await import("@/features/generation/form-state");
-const { startGenerationWith } = await import("@/features/generation/start");
-const { startGeneration } = await import("@/features/generation/actions");
+const { choiceFields, formState } = await import("@/features/generation/form-state");
+const { regenerateMaterialWith, startGenerationWith } = await import(
+  "@/features/generation/start"
+);
+const { regenerateMaterial, startGeneration } = await import("@/features/generation/actions");
 const { DAILY_JOB_CAP, osloDayStart, isStaleJob } = await import(
   "@/features/generation/cap"
 );
@@ -39,19 +44,27 @@ const SETTINGS = { detailLevel: "standard", outputLanguage: "nb" };
 
 type Answers = {
   ack?: string | null;
-  document?: { id: string; status: string } | null;
+  document?: {
+    id: string;
+    status: string;
+    detail_level?: string | null;
+    output_language?: string | null;
+  } | null;
   stale?: { id: string }[];
   countToday?: number;
-  insertError?: { code: string } | null;
+  /** Story 5.1: start_generation_job's answer or error. */
+  rpcData?: unknown;
+  rpcError?: { code: string } | null;
 };
 
 function respond(answers: Answers = {}) {
   const a = {
     ack: "2026-11-01T10:00:00.000Z",
-    document: { id: DOCUMENT, status: "ready" },
+    document: { id: DOCUMENT, status: "ready", detail_level: null, output_language: null },
     stale: [],
     countToday: 0,
-    insertError: null,
+    rpcData: { jobId: JOB },
+    rpcError: null,
     ...answers,
   };
   return (call: GenCall): GenResponse => {
@@ -61,17 +74,14 @@ function respond(answers: Answers = {}) {
     if (call.table === "documents" && call.op === "select") {
       return { data: a.document };
     }
-    if (call.table === "documents" && call.op === "update") {
-      return { data: [{ id: DOCUMENT }] };
-    }
     if (call.table === "generation_jobs" && call.op === "update") {
       return { data: a.stale };
     }
     if (call.table === "generation_jobs" && call.op === "select") {
       return { data: null, count: a.countToday };
     }
-    if (call.table === "generation_jobs" && call.op === "insert") {
-      return a.insertError ? { error: a.insertError } : { data: { id: JOB } };
+    if (call.op === "rpc" && call.table === "start_generation_job") {
+      return a.rpcError ? { error: a.rpcError } : { data: a.rpcData };
     }
     return { data: null };
   };
@@ -114,29 +124,72 @@ describe("startGenerationWith", () => {
       "select documents",
       "update generation_jobs",
       "select generation_jobs",
-      "update documents",
-      "insert generation_jobs",
+      // Story 5.1: the job (and the Document's settings) only through the RPC.
+      "rpc start_generation_job",
     ]);
     expect(schedule).toHaveBeenCalledWith(JOB);
-    // Settings saved on the Document and copied onto the job.
-    expect(log[4].values).toEqual({ detail_level: "standard", output_language: "nb" });
-    expect(log[5].values).toEqual({
-      user_id: USER,
-      document_id: DOCUMENT,
-      detail_level: "standard",
-      output_language: "nb",
-      // Story 2.3: the planned steps frozen on the row (quiz since Story 2.4,
-      // grounding since Story 2.5).
-      planned_steps: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
+    expect(log[4].values).toEqual({
+      p_document_id: DOCUMENT,
+      // null: all four kinds; the RPC plans all five steps and saves the
+      // settings on the Document (full generation).
+      p_kind: null,
+      p_detail_level: "standard",
+      p_output_language: "nb",
+      p_confirm: false,
     });
   });
 
-  it("sends GENERATION_STEPS as planned_steps (a copy, not the constant)", async () => {
+  it("Story 5.1: never updates documents or inserts into generation_jobs itself", async () => {
+    // Story 2.3's planned_steps (GENERATION_STEPS, all five) are now frozen
+    // on the row by start_generation_job (p_kind null).
+    expect([...GENERATION_STEPS]).toEqual(["summaries", "key_concepts", "flashcards", "quiz", "grounding"]);
     const { result, log } = run();
     await result;
-    const planned = (log[5].values as { planned_steps: string[] }).planned_steps;
-    expect(planned).toEqual([...GENERATION_STEPS]);
-    expect(planned).not.toBe(GENERATION_STEPS);
+    expect(log.some((c) => c.op === "insert")).toBe(false);
+    expect(log.some((c) => c.table === "documents" && c.op !== "select")).toBe(false);
+  });
+
+  it("Story 5.1: edited items → ConfirmationNeeded with N, nothing scheduled", async () => {
+    const { result, schedule } = run({ rpcData: { needsConfirmation: true, editedCount: 4 } });
+    expect(await result).toEqual({ ok: false, needsConfirmation: true, editedCount: 4 });
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("Story 5.1: a confirmed start sends p_confirm true", async () => {
+    const { result, log, schedule } = run({}, { confirm: true });
+    expect(await result).toEqual({ ok: true, data: { jobId: JOB } });
+    expect(log.at(-1)?.values).toMatchObject({ p_confirm: true });
+    expect(schedule).toHaveBeenCalledWith(JOB);
+  });
+
+  it("Story 5.1: refuses a confirm flag that is not a boolean, before any call", async () => {
+    const { result, log } = run({}, { confirm: "yes" });
+    expect(await result).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
+    expect(log).toEqual([]);
+  });
+
+  const rpcRefusals: [string, string][] = [
+    ["23505", "Studiemateriell lages allerede for dette dokumentet."],
+    ["P0002", "Fant ikke dokumentet."],
+    ["55000", "Dokumentet er ikke klart ennå."],
+    ["22023", messages.MESSAGE_GENERIC],
+    ["28000", messages.MESSAGE_GENERIC],
+    ["XX000", messages.MESSAGE_GENERIC],
+  ];
+  for (const [code, message] of rpcRefusals) {
+    it(`Story 5.1: start_generation_job error ${code} → "${message}", nothing scheduled`, async () => {
+      const { result, schedule } = run({ rpcError: { code } });
+      expect(await result).toEqual({ ok: false, error: message });
+      expect(schedule).not.toHaveBeenCalled();
+    });
+  }
+
+  it("Story 5.1: an unexpected RPC answer is the generic message", async () => {
+    for (const rpcData of [null, {}, { jobId: 7 }, { needsConfirmation: true }]) {
+      const { result, schedule } = run({ rpcData });
+      expect(await result).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
+      expect(schedule).not.toHaveBeenCalled();
+    }
   });
 
   it("refuses without server config, before anything is written; no key values logged", async () => {
@@ -198,6 +251,7 @@ describe("startGenerationWith", () => {
     expect(messages.MESSAGE_DAILY_CAP).toBe(
       "Du har nådd grensen på 20 genereringer i dag. Prøv igjen i morgen.",
     );
+    expect(genSteps(log)).not.toContain("rpc start_generation_job");
     expect(genSteps(log)).not.toContain("insert generation_jobs");
     expect(genSteps(log)).not.toContain("update documents");
     expect(schedule).not.toHaveBeenCalled();
@@ -208,8 +262,8 @@ describe("startGenerationWith", () => {
     expect((await result).ok).toBe(true);
   });
 
-  it("refuses a second active job (unique index)", async () => {
-    const { result, schedule } = run({ insertError: { code: "23505" } });
+  it("refuses a second active job (unique index, raised by the RPC's insert)", async () => {
+    const { result, schedule } = run({ rpcError: { code: "23505" } });
     expect(await result).toEqual({
       ok: false,
       error: "Studiemateriell lages allerede for dette dokumentet.",
@@ -359,7 +413,24 @@ describe("formState (Document page)", () => {
       staleJob: false,
       detailLevel: "standard",
       outputLanguage: "nb",
+      // Story 5.1: never generated, so no type choice.
+      storedOutputLanguage: null,
     });
+  });
+
+  it("Story 5.1: storedOutputLanguage is the saved language only (not the detected one)", () => {
+    expect(formState(doc({ detected_language: "en" }), null, NOW).storedOutputLanguage).toBeNull();
+    expect(formState(doc({ output_language: "en" }), null, NOW).storedOutputLanguage).toBe("en");
+    expect(formState(doc({ output_language: "nb" }), null, NOW).storedOutputLanguage).toBe("nb");
+    expect(formState(doc({ output_language: "de" }), null, NOW).storedOutputLanguage).toBeNull();
+  });
+
+  it("Story 5.1: choiceFields shows Detail Level for Alt and Sammendrag only, the language radios for Alt only", () => {
+    expect(choiceFields("all")).toEqual({ detailLevel: true, outputLanguage: true });
+    expect(choiceFields("summaries")).toEqual({ detailLevel: true, outputLanguage: false });
+    for (const kind of ["key_concepts", "flashcards", "quiz"] as const) {
+      expect(choiceFields(kind)).toEqual({ detailLevel: false, outputLanguage: false });
+    }
   });
 
   it("the saved output_language wins, else detected_language, else nb", () => {
@@ -394,5 +465,189 @@ describe("formState (Document page)", () => {
 
   it("never shows the form for a Document that is not ready", () => {
     expect(formState(doc({ status: "extracting" }), null, NOW).showForm).toBe(false);
+  });
+});
+
+describe("regenerateMaterialWith (Story 5.1)", () => {
+  const generated = { id: DOCUMENT, status: "ready", detail_level: "kort", output_language: "en" };
+
+  function regen(answers: Answers = {}, input: Record<string, unknown> = {}) {
+    const fake = fakeGenerationClient({
+      user: USER,
+      respond: respond({ document: generated, ...answers }),
+    });
+    const schedule = vi.fn();
+    const result = regenerateMaterialWith(
+      fake.client,
+      { documentId: DOCUMENT, kind: "quiz", detailLevel: "detaljert", ...input },
+      { now: NOW, schedule },
+    );
+    return { result, log: fake.log, schedule };
+  }
+
+  it("runs the same checks, then start_generation_job with the kind and the Document's language", async () => {
+    const { result, log, schedule } = regen();
+    expect(await result).toEqual({ ok: true, data: { jobId: JOB } });
+    expect(genSteps(log)).toEqual([
+      "select profiles",
+      "select documents",
+      "update generation_jobs",
+      "select generation_jobs",
+      "rpc start_generation_job",
+    ]);
+    // Decision 17: not summaries → the Document's current Detail Level,
+    // whatever was sent; decision 9: the stored language.
+    expect(log[4].values).toEqual({
+      p_document_id: DOCUMENT,
+      p_kind: "quiz",
+      p_detail_level: "kort",
+      p_output_language: "en",
+      p_confirm: false,
+    });
+    expect(schedule).toHaveBeenCalledWith(JOB);
+    // Decision 14: never writes the Document (nor the job) itself.
+    expect(log.some((c) => c.op === "insert")).toBe(false);
+    expect(log.some((c) => c.table === "documents" && c.op !== "select")).toBe(false);
+  });
+
+  it("summaries take the chosen Detail Level", async () => {
+    const { result, log } = regen({}, { kind: "summaries", detailLevel: "detaljert" });
+    expect((await result).ok).toBe(true);
+    expect(log.at(-1)?.values).toMatchObject({
+      p_kind: "summaries",
+      p_detail_level: "detaljert",
+      p_output_language: "en",
+    });
+  });
+
+  it("an invalid Detail Level is refused for summaries only", async () => {
+    const summaries = regen({}, { kind: "summaries", detailLevel: "lang" });
+    expect(await summaries.result).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
+    expect(summaries.log).toEqual([]);
+    const cards = regen({}, { kind: "flashcards", detailLevel: "lang" });
+    expect((await cards.result).ok).toBe(true);
+    expect(cards.log.at(-1)?.values).toMatchObject({ p_kind: "flashcards", p_detail_level: "kort" });
+  });
+
+  it("a Document without a stored Detail Level sends standard for the other kinds", async () => {
+    const { result, log } = regen(
+      { document: { ...generated, detail_level: null } },
+      { kind: "key_concepts" },
+    );
+    expect((await result).ok).toBe(true);
+    expect(log.at(-1)?.values).toMatchObject({ p_kind: "key_concepts", p_detail_level: "standard" });
+  });
+
+  it("refuses an unknown kind before any call", async () => {
+    for (const kind of [null, "grounding", "alt", 3]) {
+      const { result, log } = regen({}, { kind });
+      expect(await result).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
+      expect(log).toEqual([]);
+    }
+  });
+
+  it("refuses a Document never generated (no stored language), before anything is written", async () => {
+    const { result, log, schedule } = regen({ document: { ...generated, output_language: null } });
+    expect(await result).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
+    expect(genSteps(log)).toEqual(["select profiles", "select documents"]);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("refuses a foreign Document, one not ready and the daily cap like a full generation", async () => {
+    expect(await regen({ document: null }).result).toEqual({
+      ok: false,
+      error: "Fant ikke dokumentet.",
+    });
+    expect(await regen({ document: { ...generated, status: "extracting" } }).result).toEqual({
+      ok: false,
+      error: "Dokumentet er ikke klart ennå.",
+    });
+    const capped = regen({ countToday: DAILY_JOB_CAP });
+    expect(await capped.result).toEqual({ ok: false, error: messages.MESSAGE_DAILY_CAP });
+    expect(genSteps(capped.log)).not.toContain("rpc start_generation_job");
+  });
+
+  it("edited items → ConfirmationNeeded; with confirm the RPC gets p_confirm true", async () => {
+    const asked = regen({ rpcData: { needsConfirmation: true, editedCount: 2 } });
+    expect(await asked.result).toEqual({ ok: false, needsConfirmation: true, editedCount: 2 });
+    expect(asked.schedule).not.toHaveBeenCalled();
+    const confirmed = regen({}, { confirm: true });
+    expect((await confirmed.result).ok).toBe(true);
+    expect(confirmed.log.at(-1)?.values).toMatchObject({ p_confirm: true });
+  });
+
+  it("maps the RPC's errors like a full generation", async () => {
+    expect(await regen({ rpcError: { code: "23505" } }).result).toEqual({
+      ok: false,
+      error: messages.MESSAGE_ALREADY_RUNNING,
+    });
+    expect(await regen({ rpcError: { code: "22023" } }).result).toEqual({
+      ok: false,
+      error: messages.MESSAGE_GENERIC,
+    });
+  });
+});
+
+describe("regenerateMaterial / startGeneration with confirmation (Server Actions, Story 5.1)", () => {
+  const generated = { id: DOCUMENT, status: "ready", detail_level: "standard", output_language: "nb" };
+
+  function withFakeClient(answers: Answers = {}) {
+    const fake = fakeGenerationClient({ user: USER, respond: respond(answers) });
+    vi.mocked(createClient).mockResolvedValue(
+      fake.client as unknown as Awaited<ReturnType<typeof createClient>>,
+    );
+    return fake;
+  }
+
+  it("regenerateMaterial schedules the runner and revalidates; the arguments reach the RPC", async () => {
+    const fake = withFakeClient({ document: generated });
+    expect(await regenerateMaterial(DOCUMENT, "summaries", "kort", true)).toEqual({
+      ok: true,
+      data: { jobId: JOB },
+    });
+    expect(fake.log.at(-1)?.values).toEqual({
+      p_document_id: DOCUMENT,
+      p_kind: "summaries",
+      p_detail_level: "kort",
+      p_output_language: "nb",
+      p_confirm: true,
+    });
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(revalidatePath).toHaveBeenCalledWith(`/documents/${DOCUMENT}`);
+  });
+
+  it("ConfirmationNeeded schedules nothing and does not revalidate", async () => {
+    const calls = [
+      () => startGeneration(DOCUMENT, { detailLevel: "kort", outputLanguage: "en" }),
+      () => regenerateMaterial(DOCUMENT, "flashcards", "standard"),
+    ];
+    for (const call of calls) {
+      vi.mocked(after).mockClear();
+      vi.mocked(revalidatePath).mockClear();
+      const fake = withFakeClient({
+        document: generated,
+        rpcData: { needsConfirmation: true, editedCount: 3 },
+      });
+      expect(await call()).toEqual({ ok: false, needsConfirmation: true, editedCount: 3 });
+      expect(fake.log.at(-1)?.values).toMatchObject({ p_confirm: false });
+      expect(after).not.toHaveBeenCalled();
+      expect(revalidatePath).not.toHaveBeenCalled();
+    }
+  });
+
+  it("startGeneration passes confirmed through", async () => {
+    const fake = withFakeClient();
+    expect(
+      await startGeneration(DOCUMENT, { detailLevel: "kort", outputLanguage: "en" }, true),
+    ).toEqual({ ok: true, data: { jobId: JOB } });
+    expect(fake.log.at(-1)?.values).toMatchObject({ p_kind: null, p_confirm: true });
+  });
+
+  it("regenerateMaterial never throws", async () => {
+    vi.mocked(createClient).mockRejectedValue(new Error("no cookies"));
+    expect(await regenerateMaterial(DOCUMENT, "quiz", "standard")).toEqual({
+      ok: false,
+      error: messages.MESSAGE_GENERIC,
+    });
   });
 });

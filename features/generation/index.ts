@@ -1,7 +1,7 @@
 // Public surface of features/generation. Other code imports only from here.
 // The runner and the admin client stay internal (AD-3).
 
-export { retryGeneration, startGeneration } from "./actions";
+export { regenerateMaterial, retryGeneration, startGeneration } from "./actions";
 export {
   countQuizQuestions,
   getGroundingSummary,

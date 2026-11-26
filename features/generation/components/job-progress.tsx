@@ -8,10 +8,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { retryGeneration } from "../actions";
+import { ConfirmEditsDialog } from "./confirm-edits-dialog";
 import {
   MESSAGE_GENERIC,
   MESSAGE_REALTIME_DOWN,
-  MESSAGE_RETRY_LIMIT,
   MESSAGE_STARTED,
 } from "../messages";
 import {
@@ -24,6 +24,7 @@ import {
   parseJobPayload,
   pickNewerRow,
   refreshAfter,
+  retryLimitText,
   statusLineText,
   stepHref,
   stepStates,
@@ -49,7 +50,12 @@ import {
 // gains "N ikke verifisert." once the server has read the job's unverified
 // count: still one combined sentence. One
 // polite live region, rendered while empty, announces finished steps and the
-// end of the job; there is no other live region for job state.
+// end of the job; there is no other live region for job state. Story 5.1:
+// "Prøv igjen" after an edit conflict gets ConfirmationNeeded from the
+// server (N edited items in the remaining kinds) and opens the confirmation
+// dialog; "Fortsett" retries with the confirmation flag. After 5 confirmed
+// conflict retries (conflict_retry_count, review H1) "Prøv igjen" is
+// replaced by MESSAGE_CONFLICT_RETRY_LIMIT (retryLimitText).
 
 /** A queued/running job is checked for staleness on the local clock. */
 const CLOCK_TICK_MS = 30_000;
@@ -101,6 +107,9 @@ export function JobProgress({
   const [announcement, setAnnouncement] = useState("");
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  // Story 5.1: the N of the confirmation dialog (open when set).
+  const [confirmCount, setConfirmCount] = useState<number | null>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
   const pending = useRef<{ timer?: ReturnType<typeof setTimeout> }>({});
 
@@ -152,7 +161,7 @@ export function JobProgress({
           supabase
             .from("generation_jobs")
             .select(
-              "status, steps_done, planned_steps, failure_reason, failure_code, heartbeat_at, retry_count",
+              "status, steps_done, planned_steps, failure_reason, failure_code, heartbeat_at, retry_count, conflict_retry_count",
             )
             .eq("id", jobId)
             .maybeSingle()
@@ -238,6 +247,9 @@ export function JobProgress({
       if (result.ok) {
         toast(MESSAGE_STARTED);
         router.refresh();
+      } else if ("needsConfirmation" in result) {
+        // Story 5.1: an edit conflict; ask before the edits are replaced.
+        setConfirmCount(result.editedCount);
       } else {
         setRetryError(result.error);
       }
@@ -247,6 +259,17 @@ export function JobProgress({
       busy.current = false;
       setRetrying(false);
     }
+  };
+
+  // "Fortsett" in the confirmation dialog: the same retry, confirmed.
+  const retryConfirmed = async (): Promise<string | null> => {
+    const result = await retryGeneration(job.id, true);
+    if (result.ok) {
+      toast(MESSAGE_STARTED);
+      router.refresh();
+      return null;
+    }
+    return "error" in result ? result.error : MESSAGE_GENERIC;
   };
 
   return (
@@ -280,6 +303,7 @@ export function JobProgress({
           {view.failureReason && <p>{view.failureReason}</p>}
           {canRetry(row) ? (
             <Button
+              ref={retryButton}
               type="button"
               variant="outline"
               onClick={retry}
@@ -289,7 +313,7 @@ export function JobProgress({
               {retrying ? "Starter …" : "Prøv igjen"}
             </Button>
           ) : (
-            <p>{MESSAGE_RETRY_LIMIT}</p>
+            <p>{retryLimitText(row)}</p>
           )}
           {retryError && (
             <p id={errorId} role="alert" className="text-destructive">
@@ -304,6 +328,12 @@ export function JobProgress({
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      <ConfirmEditsDialog
+        editedCount={confirmCount}
+        onConfirm={retryConfirmed}
+        onClose={() => setConfirmCount(null)}
+        returnFocusTo={retryButton}
+      />
     </section>
   );
 }

@@ -87,7 +87,8 @@ describe("retryGenerationWith", () => {
       "rpc retry_generation_job",
       "select generation_jobs",
     ]);
-    expect(log[1].values).toEqual({ job_id: JOB });
+    // Story 5.1: the new signature (p_job_id, p_confirm).
+    expect(log[1].values).toEqual({ p_job_id: JOB, p_confirm: false });
     expect(schedule).toHaveBeenCalledWith(JOB);
     // No new row: nothing is inserted.
     expect(log.some((c) => c.op === "insert")).toBe(false);
@@ -127,7 +128,9 @@ describe("retryGenerationWith", () => {
     const { result, log } = run();
     expect((await result).ok).toBe(true);
     expect(log.filter((c) => c.op === "update" || c.op === "insert")).toEqual([]);
-    expect(log.filter((c) => c.op === "rpc").map((c) => c.values)).toEqual([{ job_id: JOB }]);
+    expect(log.filter((c) => c.op === "rpc").map((c) => c.values)).toEqual([
+      { p_job_id: JOB, p_confirm: false },
+    ]);
   });
 
   it("Story 2.3: a completed job (no 'continue') is refused with AS102's text", async () => {
@@ -144,6 +147,11 @@ describe("retryGenerationWith", () => {
     ["AS101", "Dokumentet er ikke klart ennå."],
     ["AS102", "Denne genereringen kan ikke prøves på nytt."],
     ["AS103", "Du har prøvd denne genereringen 3 ganger. Start en ny med «Lag studiemateriell»."],
+    // Story 5.1 review H1: the 5 confirmed retries after an edit conflict are used up.
+    [
+      "AS106",
+      "Materiellet ble redigert for mange ganger mens det ble laget på nytt. Bruk «Lag på nytt» for å starte en ny generering.",
+    ],
     ["23505", "Studiemateriell lages allerede for dette dokumentet."],
     ["XX000", messages.MESSAGE_GENERIC],
   ];
@@ -243,5 +251,156 @@ describe("retryGeneration (Server Action)", () => {
     vi.mocked(createClient).mockRejectedValue(new Error("no cookies"));
     expect(await retryGeneration(JOB)).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
     expect(after).not.toHaveBeenCalled();
+  });
+});
+
+describe("retry after an edit conflict (Story 5.1, AS105)", () => {
+  const TABLE_COUNTS: Record<string, number> = {
+    summary_points: 5,
+    key_concepts: 1,
+    flashcards: 2,
+    questions: 0,
+  };
+
+  /** retry_generation_job answers AS105 unless p_confirm is true. */
+  function conflictRespond(
+    over: { counts?: Record<string, number>; countError?: string; confirmedError?: string } = {},
+  ) {
+    const counts = { ...TABLE_COUNTS, ...over.counts };
+    return (call: GenCall): GenResponse => {
+      if (call.table === "profiles") {
+        return { data: { processing_notice_ack_at: "2026-11-01T10:00:00Z" } };
+      }
+      if (call.op === "rpc") {
+        const { p_confirm } = call.values as { p_confirm: boolean };
+        if (!p_confirm) return { error: { code: "AS105" } };
+        return over.confirmedError ? { error: { code: over.confirmedError } } : { data: null };
+      }
+      if (call.table === "generation_jobs") {
+        return {
+          data: {
+            document_id: DOCUMENT,
+            planned_steps: ["summaries", "key_concepts", "flashcards", "quiz", "grounding"],
+            // summaries were written before the conflict.
+            steps_done: ["summaries"],
+          },
+        };
+      }
+      if (call.table in counts) {
+        if (over.countError === call.table) return { error: { code: "XX000" } };
+        return { data: null, count: counts[call.table] };
+      }
+      return { data: null };
+    };
+  }
+
+  function runConflict(
+    over: Parameters<typeof conflictRespond>[0] = {},
+    confirm?: boolean,
+  ) {
+    const fake = fakeGenerationClient({ user: USER, respond: conflictRespond(over) });
+    const schedule = vi.fn();
+    const result = retryGenerationWith(fake.client, { jobId: JOB, confirm }, { schedule });
+    return { result, log: fake.log, schedule };
+  }
+
+  it("without confirmation: ConfirmationNeeded with the edited items of the remaining kinds; nothing scheduled", async () => {
+    const { result, log, schedule } = runConflict();
+    // key_concepts 1 + flashcards 2 + questions 0; summaries (done) not counted.
+    expect(await result).toEqual({ ok: false, needsConfirmation: true, editedCount: 3 });
+    expect(schedule).not.toHaveBeenCalled();
+    const countCalls = log.filter((c) => c.head);
+    expect(countCalls.map((c) => c.table).sort()).toEqual(["flashcards", "key_concepts", "questions"]);
+    for (const call of countCalls) {
+      expect(call.filters).toEqual([
+        ["eq", "document_id", DOCUMENT],
+        ["eq", "edited_by_user", true],
+      ]);
+    }
+    // One RPC call only, never with confirmation.
+    expect(log.filter((c) => c.op === "rpc").map((c) => c.values)).toEqual([
+      { p_job_id: JOB, p_confirm: false },
+    ]);
+    expect(logs.some((l) => JSON.parse(l).event === "job_retry_needs_confirmation")).toBe(true);
+  });
+
+  it("with confirmation: p_confirm true, the job is scheduled", async () => {
+    const { result, log, schedule } = runConflict({}, true);
+    expect(await result).toEqual({ ok: true, data: { jobId: JOB, documentId: DOCUMENT } });
+    expect(log.filter((c) => c.op === "rpc").map((c) => c.values)).toEqual([
+      { p_job_id: JOB, p_confirm: true },
+    ]);
+    expect(schedule).toHaveBeenCalledWith(JOB);
+  });
+
+  it("N = 0 (the edited items are gone): no dialog, the retry goes ahead confirmed (decision 16)", async () => {
+    const { result, log, schedule } = runConflict({ counts: { key_concepts: 0, flashcards: 0 } });
+    expect(await result).toEqual({ ok: true, data: { jobId: JOB, documentId: DOCUMENT } });
+    expect(log.filter((c) => c.op === "rpc").map((c) => c.values)).toEqual([
+      { p_job_id: JOB, p_confirm: false },
+      { p_job_id: JOB, p_confirm: true },
+    ]);
+    expect(schedule).toHaveBeenCalledWith(JOB);
+  });
+
+  it("a failed count read is the generic message; nothing scheduled", async () => {
+    const { result, schedule } = runConflict({ countError: "flashcards" });
+    expect(await result).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("the confirmed retry's own refusal keeps its message", async () => {
+    const { result, schedule } = runConflict(
+      { counts: { key_concepts: 0, flashcards: 0 }, confirmedError: "AS101" },
+    );
+    expect(await result).toEqual({ ok: false, error: messages.MESSAGE_NOT_READY });
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("review H1: AS106 (with or without confirmation) is the limit text; no count, no second call, nothing scheduled", async () => {
+    for (const confirm of [undefined, true]) {
+      const fake = fakeGenerationClient({
+        user: USER,
+        respond: (call) =>
+          call.table === "profiles"
+            ? { data: { processing_notice_ack_at: "2026-11-01T10:00:00Z" } }
+            : call.op === "rpc"
+              ? { error: { code: "AS106" } }
+              : { data: null },
+      });
+      const schedule = vi.fn();
+      expect(await retryGenerationWith(fake.client, { jobId: JOB, confirm }, { schedule })).toEqual({
+        ok: false,
+        error: messages.MESSAGE_CONFLICT_RETRY_LIMIT,
+      });
+      expect(fake.log.filter((c) => c.op === "rpc")).toHaveLength(1);
+      expect(fake.log.filter((c) => c.head)).toEqual([]);
+      expect(schedule).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses a confirm flag that is not a boolean, before any call", async () => {
+    const fake = fakeGenerationClient({ user: USER, respond: conflictRespond() });
+    expect(
+      await retryGenerationWith(fake.client, { jobId: JOB, confirm: "yes" }, { schedule: vi.fn() }),
+    ).toEqual({ ok: false, error: messages.MESSAGE_GENERIC });
+    expect(fake.log).toEqual([]);
+  });
+
+  it("retryGeneration (action): ConfirmationNeeded schedules nothing; confirmed schedules and revalidates", async () => {
+    const fake = fakeGenerationClient({ user: USER, respond: conflictRespond() });
+    vi.mocked(createClient).mockResolvedValue(
+      fake.client as unknown as Awaited<ReturnType<typeof createClient>>,
+    );
+    expect(await retryGeneration(JOB)).toEqual({
+      ok: false,
+      needsConfirmation: true,
+      editedCount: 3,
+    });
+    expect(after).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(await retryGeneration(JOB, true)).toEqual({ ok: true, data: { jobId: JOB } });
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(revalidatePath).toHaveBeenCalledWith(`/documents/${DOCUMENT}`);
   });
 });
