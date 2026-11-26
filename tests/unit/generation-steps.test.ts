@@ -12,6 +12,7 @@ import {
   effectiveNow,
   orderedSteps,
   parseJobPayload,
+  retryLimitText,
   groundingJustDone,
   pickNewerRow,
   refreshAfter,
@@ -251,6 +252,7 @@ describe("parseJobPayload", () => {
       heartbeat_at: at(0),
       retry_count: 0,
       failure_code: null,
+      conflict_retry_count: 0,
     });
     expect(parseJobPayload({ ...valid, failure_reason: "Feil" })?.failure_reason).toBe("Feil");
     expect(parseJobPayload({ ...valid, failure_reason: undefined })?.failure_reason).toBeNull();
@@ -727,5 +729,86 @@ describe("effectiveNow", () => {
     expect(effectiveNow(105_000, 100_000, 130_000)).toBe(135_000);
     // Server behind the browser.
     expect(effectiveNow(90_000, 100_000, 100_000)).toBe(90_000);
+  });
+});
+
+describe("Story 5.1: single-kind jobs and edit conflicts", () => {
+  const COUNTS = { flashcards: 20, questions: 15 };
+
+  it("completionText: the counts sentence only when the job planned both flashcards and quiz (decision 11)", () => {
+    const full = ["summaries", "key_concepts", "flashcards", "quiz", "grounding"];
+    expect(completionText(full, COUNTS)).toBe("Ferdig! Du har 20 kort og 15 spørsmål klare.");
+    // A regenerated quiz would otherwise say "0 kort" (the job's own rows).
+    expect(completionText(["quiz", "grounding"], { flashcards: 0, questions: 15 })).toBe(
+      "Studiemateriellet er klart.",
+    );
+    expect(completionText(["flashcards", "grounding"], COUNTS)).toBe("Studiemateriellet er klart.");
+    expect(completionText(["summaries", "grounding"], COUNTS)).toBe("Studiemateriellet er klart.");
+  });
+
+  it("completionText: a single-kind job still gets the unverified count", () => {
+    expect(completionText(["quiz", "grounding"], COUNTS, { unverified: 2 })).toBe(
+      "Studiemateriellet er klart. 2 ikke verifisert.",
+    );
+  });
+
+  it("stepStates: a [kind, grounding] job lists exactly those two steps", () => {
+    const view = stepStates(
+      {
+        status: "queued",
+        steps_done: [],
+        planned_steps: ["grounding", "flashcards"],
+        failure_reason: null,
+        heartbeat_at: new Date().toISOString(),
+      },
+      new Date(),
+    );
+    expect(view.steps.map((s) => s.label)).toEqual(["Flashcards", "Kvalitetssjekk"]);
+  });
+
+  it("canRetry: an edit conflict stays retryable at retry_count 3 (decision 2)", () => {
+    expect(canRetry({ status: "failed", failure_code: "edit_conflict", retry_count: 3 })).toBe(true);
+    expect(canRetry({ status: "running", failure_code: "edit_conflict", retry_count: 3 })).toBe(
+      false,
+    );
+  });
+
+  it("canRetry (review H1): an edit conflict is retryable at 4 confirmed conflict retries, not at 5", () => {
+    const conflict = { status: "failed", failure_code: "edit_conflict" } as const;
+    expect(canRetry({ ...conflict, conflict_retry_count: 0 })).toBe(true);
+    expect(canRetry({ ...conflict, conflict_retry_count: 4 })).toBe(true);
+    expect(canRetry({ ...conflict, conflict_retry_count: 4, retry_count: 3 })).toBe(true);
+    expect(canRetry({ ...conflict, conflict_retry_count: 5 })).toBe(false);
+    expect(canRetry({ ...conflict, conflict_retry_count: 5, retry_count: 0 })).toBe(false);
+    expect(canRetry(conflict)).toBe(true);
+  });
+
+  it("canRetry (review H1): the conflict count does not touch the other limits", () => {
+    // time_budget stays exempt; error follows the 3-retry limit only.
+    expect(
+      canRetry({ status: "failed", failure_code: "time_budget", retry_count: 3, conflict_retry_count: 5 }),
+    ).toBe(true);
+    expect(
+      canRetry({ status: "failed", failure_code: "error", retry_count: 2, conflict_retry_count: 5 }),
+    ).toBe(true);
+    expect(
+      canRetry({ status: "failed", failure_code: "error", retry_count: 3, conflict_retry_count: 0 }),
+    ).toBe(false);
+  });
+
+  it("retryLimitText: the H1 text for an edit conflict, the 3-retry text otherwise", () => {
+    expect(retryLimitText({ status: "failed", failure_code: "edit_conflict", conflict_retry_count: 5 })).toBe(
+      "Materiellet ble redigert for mange ganger mens det ble laget på nytt. Bruk «Lag på nytt» for å starte en ny generering.",
+    );
+    expect(retryLimitText({ status: "failed", failure_code: "error", retry_count: 3 })).toBe(
+      "Du har prøvd denne genereringen 3 ganger. Start en ny med «Lag studiemateriell».",
+    );
+  });
+
+  it("parseJobPayload keeps a numeric conflict_retry_count; missing or non-numeric is 0", () => {
+    const row = { status: "failed", steps_done: [], planned_steps: ["quiz"], heartbeat_at: at(0) };
+    expect(parseJobPayload({ ...row, conflict_retry_count: 5 })?.conflict_retry_count).toBe(5);
+    expect(parseJobPayload(row)?.conflict_retry_count).toBe(0);
+    expect(parseJobPayload({ ...row, conflict_retry_count: "5" })?.conflict_retry_count).toBe(0);
   });
 });

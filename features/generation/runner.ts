@@ -19,6 +19,7 @@ import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import { logEvent } from "./start";
 import {
+  REASON_EDIT_CONFLICT,
   REASON_GENERIC,
   REASON_SAVE_FAILED,
   REASON_TIME_BUDGET,
@@ -37,9 +38,12 @@ import { orderedSteps, type MaterialStep } from "./steps";
 // created, Story 2.3) in the canonical AD-6 order; steps already in
 // steps_done are skipped, so a retried job resumes at its first unfinished
 // step. Every failure writes failure_code with failure_reason: time_budget
-// for the two time-budget stops, error for everything else. The last step,
-// grounding (Story 2.5), makes no Claude call: it updates the verification
-// columns of the job's material directly and appends its own steps_done.
+// for the two time-budget stops, edit_conflict when an item of the step's
+// kind was edited after the job's edit_baseline_at (Story 5.1: a pre-check
+// before the Claude call, and AS104 from replace_material), error for
+// everything else. The last step, grounding (Story 2.5), makes no Claude
+// call: it updates the verification columns of the job's material directly
+// and appends its own steps_done.
 
 /** The function's time budget (maxDuration of /documents/[documentId]). */
 export const FUNCTION_BUDGET_MS = 300_000;
@@ -84,6 +88,13 @@ type StepContext = {
   ids: Ids;
   detailLevel: DetailLevel;
   outputLanguage: OutputLanguage;
+  /**
+   * generation_jobs.edit_baseline_at (Story 5.1): a row of a step's kind
+   * with edited_at after it was edited after the job (or its last confirmed
+   * retry). null when unknown (the pre-check is then skipped;
+   * replace_material still guards).
+   */
+  editBaselineAt: string | null;
   deadline: number;
   now: () => number;
   generate: typeof generateSummaries;
@@ -405,6 +416,44 @@ async function runGroundingStep(
   return { kind: "ok" };
 }
 
+/** Story 5.1 (AD-11): a step's kind was edited after the job's baseline. */
+const EDIT_CONFLICT: StepResult = {
+  kind: "failed",
+  reason: REASON_EDIT_CONFLICT,
+  code: "edit_conflict",
+};
+
+/** The material table of each kind a step writes. */
+const KIND_TABLES: Partial<Record<MaterialStep, GroundingTable>> = {
+  summaries: "summary_points",
+  key_concepts: "key_concepts",
+  flashcards: "flashcards",
+  quiz: "questions",
+};
+
+/**
+ * The cheap pre-check before a step's Claude call (Story 5.1 decision 6):
+ * does the Document have a row of this kind edited after the job's edit
+ * baseline? No lock; replace_material repeats the check under row locks and
+ * is the authoritative one. A failed read is logged and treated as "no"
+ * (replace_material still refuses a real conflict).
+ */
+async function editedSinceBaseline(ctx: StepContext, step: MaterialStep): Promise<boolean> {
+  const table = KIND_TABLES[step];
+  if (!table || !ctx.editBaselineAt) return false;
+  const { count, error } = await ctx.db
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .eq("document_id", ctx.ids.documentId)
+    .eq("user_id", ctx.ids.userId)
+    .gt("edited_at", ctx.editBaselineAt);
+  if (error || count === null) {
+    logEvent("job_edit_precheck_failed", { ...ctx.ids, step });
+    return false;
+  }
+  return count > 0;
+}
+
 /** One step: read the Document, one Claude call, one replace_material. */
 async function runStep(step: MaterialStep, ctx: StepContext): Promise<StepResult> {
   const { db, ids } = ctx;
@@ -436,6 +485,13 @@ async function runStep(step: MaterialStep, ctx: StepContext): Promise<StepResult
     return { kind: "failed", reason: REASON_GENERIC, code: "error" };
   }
 
+  // Story 5.1: an edit after the baseline would make replace_material
+  // refuse (AS104); find it before the Claude call is paid for.
+  if (await editedSinceBaseline(ctx, step)) {
+    logEvent("job_edit_conflict", { ...ids, step });
+    return EDIT_CONFLICT;
+  }
+
   // Story 2.1's guard right before the call.
   if (ctx.deadline - ctx.now() < MIN_TIME_FOR_CALL_MS) {
     return { kind: "failed", reason: REASON_TIME_BUDGET, code: "time_budget" };
@@ -457,6 +513,12 @@ async function runStep(step: MaterialStep, ctx: StepContext): Promise<StepResult
     rows: result.rows,
   });
   if (saved.error) {
+    // Story 5.1: an item of this kind was edited after the job's baseline;
+    // replace_material wrote nothing (the authoritative check, AD-11).
+    if (saved.error.code === "AS104") {
+      logEvent("job_edit_conflict", { ...ids, step });
+      return EDIT_CONFLICT;
+    }
     logEvent("job_save_failed", { ...ids, step });
     return { kind: "failed", reason: REASON_SAVE_FAILED, code: "error" };
   }
@@ -515,7 +577,7 @@ export async function runJob(jobId: string, options: RunOptions): Promise<void> 
     const job = await db
       .from("generation_jobs")
       .select(
-        "id, user_id, document_id, status, detail_level, output_language, planned_steps",
+        "id, user_id, document_id, status, detail_level, output_language, planned_steps, edit_baseline_at",
       )
       .eq("id", jobId)
       .maybeSingle();
@@ -561,6 +623,8 @@ export async function runJob(jobId: string, options: RunOptions): Promise<void> 
       ids,
       detailLevel,
       outputLanguage,
+      editBaselineAt:
+        typeof job.data.edit_baseline_at === "string" ? job.data.edit_baseline_at : null,
       deadline,
       now,
       generate: options.generate ?? generateSummaries,

@@ -1,7 +1,10 @@
 import { isStaleJob } from "./cap";
 import {
+  CONFLICT_RETRY_LIMIT,
   MESSAGE_COMPLETED,
+  MESSAGE_CONFLICT_RETRY_LIMIT,
   MESSAGE_GENERIC,
+  MESSAGE_RETRY_LIMIT,
   REASON_STALE,
   RETRY_LIMIT,
   messageCompletedWithCounts,
@@ -44,6 +47,19 @@ export const GENERATION_STEPS = [
 ] as const satisfies readonly MaterialStep[];
 
 export type GenerationStep = (typeof GENERATION_STEPS)[number];
+
+/**
+ * The material kinds one kind can be regenerated for (Story 5.1); a
+ * single-kind job plans [kind, grounding] (AD-6, start_generation_job).
+ */
+export const MATERIAL_KINDS = [
+  "summaries",
+  "key_concepts",
+  "flashcards",
+  "quiz",
+] as const satisfies readonly MaterialStep[];
+
+export type MaterialKind = (typeof MATERIAL_KINDS)[number];
 
 /** A job's planned steps in the canonical order; unknown names dropped. */
 export function orderedSteps(planned: readonly string[]): MaterialStep[] {
@@ -92,20 +108,36 @@ export type JobRowForSteps = {
   heartbeat_at: string;
   /** How many times the job was retried (0–3); missing counts as 0. */
   retry_count?: number;
-  /** Why the job failed (time_budget | stale | error); missing counts as null. */
+  /** Why the job failed (time_budget | stale | error | edit_conflict); missing counts as null. */
   failure_code?: string | null;
+  /** Confirmed retries after an edit conflict (0–5, Story 5.1 H1); missing counts as 0. */
+  conflict_retry_count?: number;
 };
+
+type RetryFields = Partial<
+  Pick<JobRowForSteps, "status" | "retry_count" | "failure_code" | "conflict_retry_count">
+>;
+
+const isEditConflict = (job: RetryFields) =>
+  job.status === "failed" && job.failure_code === "edit_conflict";
 
 /**
  * True while "Prøv igjen" is still allowed for this job: always after a
- * time-budget stop (it does not use up a retry, Story 2.3 decision 3),
- * otherwise while fewer than RETRY_LIMIT retries were made.
+ * time-budget stop (it does not use up a retry, Story 2.3 decision 3);
+ * after an edit conflict (Story 5.1 decision 2) while fewer than
+ * CONFLICT_RETRY_LIMIT confirmed conflict retries were made (review H1,
+ * AS106 in the RPC); otherwise while fewer than RETRY_LIMIT retries were
+ * made.
  */
-export function canRetry(
-  job: Partial<Pick<JobRowForSteps, "status" | "retry_count" | "failure_code">>,
-): boolean {
+export function canRetry(job: RetryFields): boolean {
   if (job.status === "failed" && job.failure_code === "time_budget") return true;
+  if (isEditConflict(job)) return (job.conflict_retry_count ?? 0) < CONFLICT_RETRY_LIMIT;
   return (job.retry_count ?? 0) < RETRY_LIMIT;
+}
+
+/** What is shown instead of "Prøv igjen" once canRetry is false. */
+export function retryLimitText(job: RetryFields): string {
+  return isEditConflict(job) ? MESSAGE_CONFLICT_RETRY_LIMIT : MESSAGE_RETRY_LIMIT;
 }
 
 function toStatus(value: string): JobViewStatus {
@@ -165,7 +197,10 @@ export type GroundingSummary = { unverified: number };
  * by the server once the job had completed), otherwise the generic
  * "Studiemateriellet er klart." Story 2.5 appends "N ikke verifisert." when
  * the job planned grounding, ran it and the count is known and not zero:
- * one combined sentence. Never guessed counts.
+ * one combined sentence. Never guessed counts. Story 5.1 (decision 11): the
+ * counts sentence only for a job that planned both flashcards and quiz (a
+ * full generation); a single-kind job ([quiz, grounding]) would otherwise
+ * show "0 kort", since the counts are the job's own rows.
  */
 export function completionText(
   plannedSteps: readonly string[],
@@ -173,7 +208,7 @@ export function completionText(
   grounding: GroundingSummary | null = null,
 ): string {
   const base =
-    plannedSteps.includes("quiz") && counts
+    plannedSteps.includes("flashcards") && plannedSteps.includes("quiz") && counts
       ? messageCompletedWithCounts(counts.flashcards, counts.questions)
       : MESSAGE_COMPLETED;
   if (plannedSteps.includes("grounding") && grounding && grounding.unverified > 0) {
@@ -299,6 +334,7 @@ export function parseJobPayload(payload: unknown): JobRowForSteps | null {
     failure_reason,
     retry_count,
     failure_code,
+    conflict_retry_count,
   } = record;
   if (
     typeof status !== "string" ||
@@ -316,6 +352,7 @@ export function parseJobPayload(payload: unknown): JobRowForSteps | null {
     failure_reason: typeof failure_reason === "string" ? failure_reason : null,
     retry_count: typeof retry_count === "number" ? retry_count : 0,
     failure_code: typeof failure_code === "string" ? failure_code : null,
+    conflict_retry_count: typeof conflict_retry_count === "number" ? conflict_retry_count : 0,
   };
 }
 

@@ -207,6 +207,7 @@ export type Database = {
           back: string
           created_at: string
           document_id: string
+          edited_at: string | null
           edited_by_user: boolean
           front: string
           generation_job_id: string
@@ -221,6 +222,7 @@ export type Database = {
           back: string
           created_at?: string
           document_id: string
+          edited_at?: string | null
           edited_by_user?: boolean
           front: string
           generation_job_id: string
@@ -235,6 +237,7 @@ export type Database = {
           back?: string
           created_at?: string
           document_id?: string
+          edited_at?: string | null
           edited_by_user?: boolean
           front?: string
           generation_job_id?: string
@@ -264,9 +267,11 @@ export type Database = {
       }
       generation_jobs: {
         Row: {
+          conflict_retry_count: number
           created_at: string
           detail_level: string
           document_id: string
+          edit_baseline_at: string
           failure_code: string | null
           failure_reason: string | null
           finished_at: string | null
@@ -280,9 +285,11 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          conflict_retry_count?: number
           created_at?: string
           detail_level: string
           document_id: string
+          edit_baseline_at?: string
           failure_code?: string | null
           failure_reason?: string | null
           finished_at?: string | null
@@ -296,9 +303,11 @@ export type Database = {
           user_id: string
         }
         Update: {
+          conflict_retry_count?: number
           created_at?: string
           detail_level?: string
           document_id?: string
+          edit_baseline_at?: string
           failure_code?: string | null
           failure_reason?: string | null
           finished_at?: string | null
@@ -326,6 +335,7 @@ export type Database = {
           created_at: string
           definition: string
           document_id: string
+          edited_at: string | null
           edited_by_user: boolean
           generation_job_id: string
           id: string
@@ -340,6 +350,7 @@ export type Database = {
           created_at?: string
           definition: string
           document_id: string
+          edited_at?: string | null
           edited_by_user?: boolean
           generation_job_id: string
           id?: string
@@ -354,6 +365,7 @@ export type Database = {
           created_at?: string
           definition?: string
           document_id?: string
+          edited_at?: string | null
           edited_by_user?: boolean
           generation_job_id?: string
           id?: string
@@ -488,6 +500,7 @@ export type Database = {
           correct_option: number | null
           created_at: string
           document_id: string
+          edited_at: string | null
           edited_by_user: boolean
           explanation: string | null
           generation_job_id: string
@@ -506,6 +519,7 @@ export type Database = {
           correct_option?: number | null
           created_at?: string
           document_id: string
+          edited_at?: string | null
           edited_by_user?: boolean
           explanation?: string | null
           generation_job_id: string
@@ -524,6 +538,7 @@ export type Database = {
           correct_option?: number | null
           created_at?: string
           document_id?: string
+          edited_at?: string | null
           edited_by_user?: boolean
           explanation?: string | null
           generation_job_id?: string
@@ -610,6 +625,7 @@ export type Database = {
         Row: {
           created_at: string
           document_id: string
+          edited_at: string | null
           edited_by_user: boolean
           generation_job_id: string
           id: string
@@ -627,6 +643,7 @@ export type Database = {
         Insert: {
           created_at?: string
           document_id: string
+          edited_at?: string | null
           edited_by_user?: boolean
           generation_job_id: string
           id?: string
@@ -644,6 +661,7 @@ export type Database = {
         Update: {
           created_at?: string
           document_id?: string
+          edited_at?: string | null
           edited_by_user?: boolean
           generation_job_id?: string
           id?: string
@@ -769,7 +787,10 @@ export type Database = {
         Args: { job_id: string; kind: string; rows: Json }
         Returns: undefined
       }
-      retry_generation_job: { Args: { job_id: string }; Returns: undefined }
+      retry_generation_job: {
+        Args: { p_confirm?: boolean; p_job_id: string }
+        Returns: undefined
+      }
       short_answer_context: {
         Args: { p_attempt_id: string; p_question_id: string; p_user_id: string }
         Returns: Json
@@ -787,6 +808,16 @@ export type Database = {
       }
       skip_question: {
         Args: { p_attempt_id: string; p_question_id: string; p_user_id: string }
+        Returns: Json
+      }
+      start_generation_job: {
+        Args: {
+          p_confirm: boolean
+          p_detail_level: string
+          p_document_id: string
+          p_kind: string
+          p_output_language: string
+        }
         Returns: Json
       }
       submit_short_answer: {

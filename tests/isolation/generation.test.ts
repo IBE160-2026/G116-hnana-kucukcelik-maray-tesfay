@@ -76,7 +76,10 @@ import {
 // cannot insert or update any material table or write ai_calls (Story 4.2:
 // they may delete their own material rows, and only those). Every
 // runJob here goes through runMocked, so no test can reach the real Claude
-// API.
+// API. Story 5.1: jobs are created only through start_generation_job
+// (direct inserts are refused with 42501) and retry_generation_job takes
+// (p_job_id, p_confirm); the regeneration behaviour itself is in
+// tests/isolation/regenerate.test.ts.
 
 const PAGES = 3;
 const created: string[] = [];
@@ -432,14 +435,23 @@ describe("generation: owner (positive control)", () => {
     const second = await start(userA, otherDocumentA);
     expect(second.result).toEqual({ ok: false, error: MESSAGE_ALREADY_RUNNING });
     expect(second.scheduled).toBeNull();
-    // Directly too.
-    const direct = await userA.client.from("generation_jobs").insert({
+    // Directly through the RPC too (Story 5.1: the only way to create a job).
+    const direct = await userA.client.rpc("start_generation_job", {
+      p_document_id: otherDocumentA,
+      p_kind: null as unknown as string,
+      p_detail_level: "kort",
+      p_output_language: "nb",
+      p_confirm: false,
+    });
+    expect(direct.error?.code).toBe("23505");
+    // Story 5.1: a direct insert is refused outright (insert revoked).
+    const insert = await userA.client.from("generation_jobs").insert({
       user_id: userA.id,
       document_id: otherDocumentA,
       detail_level: "kort",
       output_language: "nb",
     });
-    expect(direct.error?.code).toBe("23505");
+    expect(insert.error?.code).toBe("42501");
     // Leave no active job behind.
     if (first.result.ok) {
       await runMocked(first.result.data.jobId);
@@ -514,7 +526,7 @@ describe("generation: owner (positive control)", () => {
         .eq("id", jobA);
       expect(error?.code).toBe("42501");
     }
-    // Nor set them on insert.
+    // Nor set them on insert (Story 5.1: students may not insert jobs at all).
     const insert = await userA.client.from("generation_jobs").insert({
       user_id: userA.id,
       document_id: otherDocumentA,
@@ -1461,10 +1473,10 @@ describe("generation: retry (Story 2.2)", () => {
     expect(result).toEqual({ ok: false, error: MESSAGE_JOB_NOT_FOUND });
     expect(scheduled).toBeNull();
     // Directly through the RPC too.
-    const direct = await userB.client.rpc("retry_generation_job", { job_id: jobId });
+    const direct = await userB.client.rpc("retry_generation_job", { p_job_id: jobId });
     expect(direct.error?.code).toBe("P0002");
     // anon has no execute grant.
-    const anon = await userClient().rpc("retry_generation_job", { job_id: jobId });
+    const anon = await userClient().rpc("retry_generation_job", { p_job_id: jobId });
     expect(anon.error).not.toBeNull();
     expect(await fullRow(jobId)).toEqual(before);
   });
@@ -2093,8 +2105,18 @@ describe("generation: user B against user A's data", () => {
         detail_level: "kort",
         output_language: "nb",
       });
-      expect(insert.error).not.toBeNull();
+      // Story 5.1: insert on generation_jobs is revoked from authenticated.
+      expect(insert.error?.code).toBe("42501");
     }
+    // Nor through start_generation_job: A's Document is not found for B.
+    const rpc = await userB.client.rpc("start_generation_job", {
+      p_document_id: documentA,
+      p_kind: null as unknown as string,
+      p_detail_level: "kort",
+      p_output_language: "nb",
+      p_confirm: true,
+    });
+    expect(rpc.error?.code).toBe("P0002");
     expect((await jobRow(jobA))?.status).toBe("completed");
   });
 

@@ -22,6 +22,8 @@ export type GenerationJob = {
   planned_steps: string[];
   created_at: string;
   retry_count: number;
+  /** Confirmed retries after an edit conflict (Story 5.1 review H1). */
+  conflict_retry_count: number;
 };
 
 /** The Output Language of the job that wrote an item. */
@@ -139,7 +141,7 @@ export async function getLatestJob(
   const { data, error } = await client
     .from("generation_jobs")
     .select(
-      "id, status, failure_reason, failure_code, heartbeat_at, created_at, steps_done, planned_steps, retry_count",
+      "id, status, failure_reason, failure_code, heartbeat_at, created_at, steps_done, planned_steps, retry_count, conflict_retry_count",
     )
     .eq("document_id", documentId)
     .order("created_at", { ascending: false })

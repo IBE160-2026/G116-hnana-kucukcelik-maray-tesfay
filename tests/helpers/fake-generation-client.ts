@@ -10,7 +10,7 @@ export type GenCall = {
   table: string;
   op: "select" | "insert" | "update" | "delete" | "rpc";
   values?: unknown;
-  /** [method, column, value] for eq / in / lt / gte. */
+  /** [method, column, value] for eq / in / lt / gt / gte / is. */
   filters: [string, string, unknown][];
   head?: boolean;
   /** The columns passed to select(), if any. */
@@ -50,7 +50,7 @@ export function fakeGenerationClient(options: GenFakeOptions = {}) {
     };
     b.order = () => b;
     b.limit = () => b;
-    for (const method of ["eq", "in", "lt", "gte", "is"]) {
+    for (const method of ["eq", "in", "lt", "gt", "gte", "is"]) {
       b[method] = (column: string, value: unknown) => {
         call.filters.push([method, column, value]);
         return b;
