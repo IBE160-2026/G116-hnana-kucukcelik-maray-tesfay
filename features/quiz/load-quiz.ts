@@ -6,6 +6,8 @@ import {
   getQuizAttempt,
   listAnsweredQuestionIds,
   listSkippedQuestionIds,
+  previousWeakPointCountOrNull,
+  warnIfWeakPointCountMissing,
   type QuizAttempt,
   type QuizClient,
 } from "./queries";
@@ -23,6 +25,10 @@ import {
 // it has skipped (the reload rebuild counts both as handled, Decision 9).
 // redirect() and notFound() throw, so they are never called inside a try
 // block.
+// Story 5.3 (spec decisions 13, 14): a finished attempt also gets
+// previousWeakPointCount (X of the score screen's trend), read with the
+// same client; a failed read gives null (no trend) and is logged, so the
+// stored score is still shown. An unfinished attempt never reads it.
 
 export type QuizData = {
   document: DocumentDetails;
@@ -30,6 +36,8 @@ export type QuizData = {
   questions: QuizQuestionView[];
   answeredIds: string[];
   skippedIds: string[];
+  /** Story 5.3: X of the trend for a finished attempt; null otherwise. */
+  previousWeakPointCount: number | null;
 };
 
 const attemptIdSchema = z.guid();
@@ -48,10 +56,15 @@ export async function loadQuiz(
   if (!attemptIdSchema.safeParse(attemptId).success) notFound();
   const attempt = await getQuizAttempt(client, document.id, attemptId);
   if (!attempt) notFound();
-  const [questions, answeredIds, skippedIds] = await Promise.all([
+  // Review B6 = E4 = V3: a finished attempt without its count is logged.
+  warnIfWeakPointCountMissing(attempt.finishedAt !== null, attempt.weakPointCountAfter, {
+    attemptId: attempt.id,
+  });
+  const [questions, answeredIds, skippedIds, previousWeakPointCount] = await Promise.all([
     listQuizQuestions(client, document.id),
     listAnsweredQuestionIds(client, attempt.id),
     listSkippedQuestionIds(client, attempt.id),
+    attempt.finishedAt !== null ? previousWeakPointCountOrNull(client, attempt.id) : null,
   ]);
-  return { document, attempt, questions, answeredIds, skippedIds };
+  return { document, attempt, questions, answeredIds, skippedIds, previousWeakPointCount };
 }

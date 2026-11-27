@@ -12,6 +12,11 @@ import { createClient } from "@/lib/supabase/server";
 // with the Course name under it and one source view per Document of the
 // shown Question; a finished attempt passes its stored score (the generic
 // score screen with "Tilbake til kurset", spec decision 2).
+// Story 5.3: the score also carries the trend's Y (weakPointCountAfter) and
+// X (previousWeakPointCount, from loadCourseQuiz), and the session is keyed
+// by the attempt (spec 5.3 decision 16): "Øv på svake punkter" on this
+// route's score screen opens a new attempt on the same route, which must
+// start from question 1 with nothing of the previous attempt's state.
 
 export type CourseQuizParams = Promise<{ courseId: string; attemptId: string }>;
 
@@ -20,18 +25,21 @@ export const SECTION_CLASS = "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-
 export async function CourseQuizContent({ params }: { params: CourseQuizParams }) {
   const { courseId, attemptId } = await params;
   const supabase = await createClient();
-  const { course, attempt, questions, answeredIds, skippedIds } = await loadCourseQuiz(
-    supabase,
-    courseId,
-    attemptId,
-  );
+  const { course, attempt, questions, answeredIds, skippedIds, previousWeakPointCount } =
+    await loadCourseQuiz(supabase, courseId, attemptId);
   const finished =
     attempt.finishedAt !== null
-      ? { score: attempt.score ?? 0, total: attempt.total ?? 0 }
+      ? {
+          score: attempt.score ?? 0,
+          total: attempt.total ?? 0,
+          weakPointCountAfter: attempt.weakPointCountAfter,
+          previousWeakPointCount,
+        }
       : null;
 
   return (
     <QuizSession
+      key={attempt.id}
       attemptId={attempt.id}
       courseId={course.id}
       documentId={null}

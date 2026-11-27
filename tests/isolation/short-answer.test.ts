@@ -338,6 +338,8 @@ describe("short answers: the owner", () => {
       score: null,
       total: null,
       weakPointCountAfter: null,
+      // Story 5.3: read only when the attempt finishes.
+      previousWeakPointCount: null,
     });
     expect(JSON.stringify(result)).not.toContain("Modellsvar");
     // The AI call got the model answer, the question, the pages and the answer in their blocks.

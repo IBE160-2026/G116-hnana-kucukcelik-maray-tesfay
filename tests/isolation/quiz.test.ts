@@ -362,6 +362,8 @@ describe("quiz: the owner", () => {
         score: null,
         total: null,
         weakPointCountAfter: null,
+        // Story 5.3: read only when the attempt finishes.
+        previousWeakPointCount: null,
       },
     });
     expect(await answerRows(attempt)).toEqual([

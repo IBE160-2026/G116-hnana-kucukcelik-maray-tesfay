@@ -120,6 +120,7 @@ function data(questionId: string, extra: Partial<ShortAnswerData> = {}): ShortAn
     score: null,
     total: null,
     weakPointCountAfter: null,
+    previousWeakPointCount: null,
     ...extra,
   };
 }
@@ -151,6 +152,7 @@ beforeEach(() => {
       score: null,
       total: null,
       weakPointCountAfter: null,
+      previousWeakPointCount: null,
     },
   }));
   shortMock.mockImplementation(async (_attempt, questionId) => ({ ok: true, data: data(questionId) }));
@@ -578,7 +580,7 @@ describe("short answer: reload rebuild and the score screen (I/O 24, 32)", () =>
   });
 
   it("total 0 (every Question skipped): 'Ingen spørsmål ble besvart i dette forsøket.' instead of a score, Tilbake til kurset", () => {
-    renderSession([sa(1)], { skippedIds: ["s1"], finished: { score: 0, total: 0 } });
+    renderSession([sa(1)], { skippedIds: ["s1"], finished: { score: 0, total: 0, weakPointCountAfter: 0, previousWeakPointCount: null } });
     const score = heading(2);
     expect(score.textContent).toBe("Ingen spørsmål ble besvart i dette forsøket.");
     expect(document.activeElement).toBe(score);

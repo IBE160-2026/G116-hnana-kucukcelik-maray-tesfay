@@ -14,6 +14,11 @@
 // (FR27): startWeakPointsQuiz (the only caller of start_weak_points_quiz),
 // its button and the course route's loader (the only reader of
 // quiz_attempt_questions).
+// Story 5.3 (FR25): the quiz history of a Course (listCourseQuizHistory,
+// the only list of attempts) and the trend's previous count
+// (getPreviousWeakPointCount), both read from quiz_attempts with the
+// caller's user session; the Course page's section QuizHistory (no hooks,
+// rendered by the page's Server Component) and the pure text functions.
 
 export { startQuiz } from "./start-quiz-action";
 export type { StartQuizResult } from "./start-quiz-action";
@@ -30,15 +35,24 @@ export { skipQuestion } from "./skip-action";
 export type { ShortAnswerActionResult, ShortAnswerData } from "./short-answer-result";
 export { DAILY_FEEDBACK_CAP } from "./cap";
 export {
+  QUIZ_HISTORY_LIMIT,
   getCourseQuizAttempt,
+  getPreviousWeakPointCount,
   getQuizAttempt,
   listAllAnsweredQuestionIds,
   listAllSkippedQuestionIds,
   listAnsweredQuestionIds,
   listAttemptQuestionIds,
+  listCourseQuizHistory,
+  listCourseQuizHistoryOrEmpty,
   listSkippedQuestionIds,
 } from "./queries";
-export type { QuizAttempt, QuizClient } from "./queries";
+export type { QuizAttempt, QuizClient, QuizHistoryEntry } from "./queries";
+// Story 5.3 (FR25): the history section and its text.
+export { QuizHistory, quizHistoryRowText } from "./quiz-history";
+export { WeakPointTrend } from "./weak-point-trend";
+export { formatQuizDate, formatWeakPointTrend } from "./history-format";
+export type { WeakPointTrendText } from "./history-format";
 export { loadQuiz } from "./load-quiz";
 export type { QuizData } from "./load-quiz";
 export { formatScore } from "./format-score";

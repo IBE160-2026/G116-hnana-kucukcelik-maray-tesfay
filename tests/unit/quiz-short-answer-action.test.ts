@@ -188,7 +188,7 @@ describe("submitShortAnswer: the happy path (I/O 10, 15)", () => {
   it("context → cap → reads → evaluation (ctx.db = admin) → submit; returns the stored result", async () => {
     const { calls, rpcs, admin } = setup();
     const result = await submitShortAnswer(ATTEMPT, QUESTION, `  ${ANSWER}  `);
-    expect(result).toEqual({ ok: true, data: { questionId: QUESTION, ...STORED, sourcePages: [3] } });
+    expect(result).toEqual({ ok: true, data: { questionId: QUESTION, ...STORED, sourcePages: [3], previousWeakPointCount: null } });
     expect(rpcs.map((r) => r.fn)).toEqual(["short_answer_context", "submit_short_answer"]);
     expect(rpcs[0].args).toEqual({ p_user_id: USER, p_attempt_id: ATTEMPT, p_question_id: QUESTION });
     expect(rpcs[1].args).toEqual({
@@ -420,7 +420,7 @@ describe("skipQuestion (I/O 18, Decision 5)", () => {
   it("skip_question through the admin client with the user's id; a fresh skip without a verdict", async () => {
     const { rpcs, calls } = setup();
     const result = await skipQuestion(ATTEMPT, QUESTION);
-    expect(result).toEqual({ ok: true, data: { questionId: QUESTION, ...SKIPPED, sourcePages: [] } });
+    expect(result).toEqual({ ok: true, data: { questionId: QUESTION, ...SKIPPED, sourcePages: [], previousWeakPointCount: null } });
     expect(rpcs).toEqual([
       { fn: "skip_question", args: { p_user_id: USER, p_attempt_id: ATTEMPT, p_question_id: QUESTION } },
     ]);
