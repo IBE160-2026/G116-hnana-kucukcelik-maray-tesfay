@@ -13,6 +13,7 @@ export {
   listMaterialKinds,
   listQuestions,
   listQuizQuestions,
+  listQuizQuestionsByIds,
   listSummarySections,
   verificationOf,
 } from "./queries";
@@ -25,8 +26,10 @@ export type {
   JobStatus,
   KeyConceptView,
   QuestionListView,
+  QuizQuestionDocument,
   QuizQuestionType,
   QuizQuestionView,
+  QuizQuestionWithDocument,
   SummaryPointView,
   SummarySectionView,
   VerificationStatus,

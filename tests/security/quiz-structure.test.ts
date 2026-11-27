@@ -264,11 +264,16 @@ describe("Story 3.2: quiz tables only in features/quiz (AD-9)", () => {
   });
 
   it("weak_points is read only by features/weak-points/queries.ts (Story 3.4)", () => {
+    // Story 5.2: the view's name as a whole identifier, so the RPC name
+    // start_weak_points_quiz (features/quiz, which reads the view inside
+    // the database) is not counted as a read of the view.
     const offenders = sourceFiles().filter(
       (file) =>
-        file !== TYPES && file !== "features/weak-points/queries.ts" && code(file).includes("weak_points"),
+        file !== TYPES && file !== "features/weak-points/queries.ts" && /\bweak_points\b/.test(code(file)),
     );
     expect(offenders).toEqual([]);
+    expect(/\bweak_points\b/.test('.rpc("start_weak_points_quiz"')).toBe(false);
+    expect(/\bweak_points\b/.test('.from("weak_points")')).toBe(true);
   });
 
   it("no admin client in features/quiz outside short-answer-action.ts and skip-action.ts", () => {

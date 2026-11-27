@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import type { QuizQuestionView } from "@/features/generation";
+import type { QuizQuestionDocument, QuizQuestionView } from "@/features/generation";
 import {
   ItemSourceChip,
+  SourceViewProvider,
   UnverifiedReason,
   VerificationBadge,
   itemCardClass,
@@ -34,10 +35,12 @@ import {
   EMPTY_QUIZ,
   MESSAGE_FEEDBACK_CAPPED,
   MESSAGE_GENERIC,
+  MESSAGE_COURSE_QUIZ_GONE,
   MESSAGE_QUIZ_GONE,
   MESSAGE_SESSION_GONE,
   QUIZ_TEXT,
   VERDICT_TEXT,
+  WEAK_POINTS_QUIZ_TITLE,
   failureKindOf,
   questionHeading,
   type Verdict,
@@ -103,6 +106,23 @@ import { skipQuestion } from "./skip-action";
 // mid-quiz). An empty list shows only "Ingen spørsmål ennå."; every local
 // Question handled without a finished attempt shows the reload-class
 // message.
+//
+// Story 5.2 (FR27, spec decisions 2, 7, 8): the same session runs a
+// weak-points quiz when `documentId` is null. Its Questions come from the
+// attempt's snapshot in position order (firstUnanswered and "Spørsmål N av
+// M" work on that list unchanged) and each carries its own Document. Then
+// the session draws its own frame (CourseQuizFrame): the h1 "Øv på svake
+// punkter" with the Course name under it, inside one SourceViewProvider for
+// the Document of the Question shown (keyed by the Document, as Story 3.4
+// has one provider per Document), so a source chip opens that Document;
+// the chip shows the Document name before the pages (UX-DR5); the way back
+// is "Tilbake til kurset" where the Document quiz shows "Tilbake til
+// dokumentet"; the score screen is the generic one. Every snapshot Question
+// handled without a finished attempt, or an empty snapshot (Questions
+// deleted since the start), shows MESSAGE_COURSE_QUIZ_GONE with only
+// "Tilbake til kurset" (review H2: a reload never brings new Questions into
+// a snapshot), not "Ingen spørsmål ennå.". With a `documentId` nothing changes: no frame (the
+// page draws it and wraps it in its one provider) and the same output.
 
 /** The slow-state line next to "Svar" appears after this long (UX-DR15). */
 export const SLOW_AFTER_MS = 10_000;
@@ -171,6 +191,9 @@ function isAnswer(data: ShortAnswerData): data is ShortAnswerFeedback {
   return data.verdict !== null && data.feedback !== null;
 }
 
+/** A quiz Question, with its own Document in a weak-points quiz (Story 5.2). */
+export type SessionQuestion = QuizQuestionView & { document?: QuizQuestionDocument };
+
 export function QuizSession({
   attemptId,
   courseId,
@@ -179,19 +202,32 @@ export function QuizSession({
   answeredIds,
   skippedIds = [],
   finished,
+  courseName,
 }: {
   attemptId: string;
   courseId: string;
-  documentId: string;
-  /** The Document's Questions of both types in position order (listQuizQuestions). */
-  questions: QuizQuestionView[];
+  /** The Document of a Document quiz; null for a weak-points quiz (Story 5.2). */
+  documentId: string | null;
+  /**
+   * The Document's Questions of both types in position order
+   * (listQuizQuestions), or a weak-points attempt's snapshot in position
+   * order, each with its Document (listQuizQuestionsByIds).
+   */
+  questions: SessionQuestion[];
   /** The Questions this attempt already has an answer for (reload rebuild). */
   answeredIds: string[];
   /** The short-answer Questions this attempt has skipped (reload rebuild). */
   skippedIds?: string[];
   /** The stored score when the attempt is already finished. */
   finished: QuizScore | null;
+  /** A weak-points quiz: the Course name under its h1 (spec 5.2, section 5). */
+  courseName?: string;
 }) {
+  const courseQuiz = documentId === null;
+  // Where the quiz leads back to: the Document, or the Course (Story 5.2).
+  const back = courseQuiz
+    ? { href: `/courses/${courseId}`, label: QUIZ_TEXT.backToCourse }
+    : { href: `/documents/${documentId}`, label: QUIZ_TEXT.backToDocument };
   const ids = useMemo(() => questions.map((question) => question.id), [questions]);
   const byId = useMemo(
     () => new Map(questions.map((question) => [question.id, question])),
@@ -457,8 +493,19 @@ export function QuizSession({
     setFailure(null);
   }, [feedback, ids, handled]);
 
+  // Story 5.2: a weak-points quiz draws its own frame, with the source view
+  // of the shown Question's Document; a Document quiz is returned as is.
+  const frame = (node: ReactNode): ReactNode =>
+    courseQuiz ? (
+      <CourseQuizFrame document={shownScore ? null : (current?.document ?? null)} courseName={courseName}>
+        {node}
+      </CourseQuizFrame>
+    ) : (
+      node
+    );
+
   if (shownScore) {
-    return (
+    return frame(
       <div className="flex flex-col gap-3">
         <h2
           ref={scoreRef}
@@ -476,11 +523,11 @@ export function QuizSession({
         <Button asChild variant="outline" className="self-start">
           <Link href={`/courses/${courseId}`}>{QUIZ_TEXT.backToCourse}</Link>
         </Button>
-      </div>
+      </div>,
     );
   }
 
-  if (questions.length === 0) {
+  if (questions.length === 0 && !courseQuiz) {
     // The Document has no Questions (none from the start or none left after
     // a regeneration): only the empty text and the way back; a reload could
     // never change this (Standardvalg "Tom tilstand").
@@ -490,7 +537,7 @@ export function QuizSession({
           {EMPTY_QUIZ}
         </p>
         <Button asChild variant="link" className="px-0">
-          <Link href={`/documents/${documentId}`}>{QUIZ_TEXT.backToDocument}</Link>
+          <Link href={back.href}>{back.label}</Link>
         </Button>
       </div>
     );
@@ -499,21 +546,26 @@ export function QuizSession({
   if (!current) {
     // Every local Question is handled but the attempt is not finished (the
     // Questions were regenerated, or a race): a reload-class message instead
-    // of a page that hangs (Decision 9).
-    return (
+    // of a page that hangs (Decision 9). Story 5.2: also an empty
+    // weak-points snapshot (its Questions were deleted since the start).
+    // H2: a weak-points snapshot never gets new Questions, so there it is
+    // its own text without the reload hint, and no "Last siden på nytt".
+    return frame(
       <div className="flex flex-col items-start gap-3">
         <p ref={goneRef} tabIndex={-1} className="text-sm focus:outline-none">
-          {MESSAGE_QUIZ_GONE}
+          {courseQuiz ? MESSAGE_COURSE_QUIZ_GONE : MESSAGE_QUIZ_GONE}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={reloadPage}>
-            {QUIZ_TEXT.reload}
-          </Button>
+          {!courseQuiz && (
+            <Button type="button" variant="outline" onClick={reloadPage}>
+              {QUIZ_TEXT.reload}
+            </Button>
+          )}
           <Button asChild variant="link">
-            <Link href={`/documents/${documentId}`}>{QUIZ_TEXT.backToDocument}</Link>
+            <Link href={back.href}>{back.label}</Link>
           </Button>
         </div>
-      </div>
+      </div>,
     );
   }
 
@@ -579,7 +631,7 @@ export function QuizSession({
     answerBlocked ||
     (isShort ? !answerText.trim() : selected === null);
 
-  return (
+  return frame(
     <div className="flex flex-col gap-4">
       <h2
         ref={headingRef}
@@ -606,6 +658,7 @@ export function QuizSession({
             feedback={feedback}
             verdictRef={verdictRef}
             onNext={next}
+            documentName={courseQuiz ? current.document?.fileName : undefined}
           />
         ) : isShort ? (
           <div className="flex flex-col gap-2">
@@ -697,7 +750,48 @@ export function QuizSession({
           {failureAction}
         </div>
       )}
-    </div>
+    </div>,
+  );
+}
+
+/** The page column of the quiz routes (as SECTION_CLASS in the Document quiz's content). */
+const COURSE_QUIZ_SECTION_CLASS = "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-10";
+
+/**
+ * Story 5.2: the weak-points quiz's frame: the h1 "Øv på svake punkter" with
+ * the Course name under it, inside one SourceViewProvider for `document`
+ * (the shown Question's Document; none on the score screen). Keyed by the
+ * Document, so moving to a Question of another Document gives a fresh
+ * provider (any open view of the previous Document is gone). While the
+ * desktop split view is open the provider hides the whole column, h1
+ * included, and repeats the title as a visually hidden h1, as on the
+ * Document quiz.
+ */
+function CourseQuizFrame({
+  document,
+  courseName,
+  children,
+}: {
+  document: QuizQuestionDocument | null;
+  courseName?: string;
+  children: ReactNode;
+}) {
+  const column = (
+    <section className={COURSE_QUIZ_SECTION_CLASS}>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-bold">{WEAK_POINTS_QUIZ_TITLE}</h1>
+        {courseName !== undefined && (
+          <p className="break-words text-sm text-muted-foreground">{courseName}</p>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+  if (!document) return column;
+  return (
+    <SourceViewProvider key={document.id} document={document} title={WEAK_POINTS_QUIZ_TITLE}>
+      {column}
+    </SourceViewProvider>
   );
 }
 
@@ -725,6 +819,7 @@ export function AnswerFeedback({
   feedback,
   verdictRef,
   onNext,
+  documentName,
 }: {
   question: QuizQuestionView;
   /** The Question's status as shown now (unverified once the answer has a reason, E3). */
@@ -732,6 +827,8 @@ export function AnswerFeedback({
   feedback: ShownFeedback;
   verdictRef: Ref<HTMLHeadingElement>;
   onNext: () => void;
+  /** Story 5.2: the Question's Document, before the pages in the chip (UX-DR5). */
+  documentName?: string;
 }) {
   const data = feedback.data;
   const Icon = VERDICT_ICONS[data.verdict];
@@ -808,7 +905,7 @@ export function AnswerFeedback({
       {data.unverifiedReason && (
         <UnverifiedReason reason={data.unverifiedReason} lang={question.lang} />
       )}
-      <ItemSourceChip sourcePages={data.sourcePages} item={pinned} />
+      <ItemSourceChip sourcePages={data.sourcePages} documentName={documentName} item={pinned} />
       <Button type="button" className="self-start" onClick={onNext}>
         {QUIZ_TEXT.next}
       </Button>

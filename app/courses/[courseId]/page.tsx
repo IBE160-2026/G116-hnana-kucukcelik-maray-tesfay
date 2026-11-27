@@ -36,6 +36,7 @@ async function CourseContent({ params }: { params: Params }) {
   await failStaleExtracting(supabase);
   // Story 3.4: the Weak Points (from the weak_points view) next to the
   // Documents; both are per-request reads inside the page's Suspense.
+  // Story 5.2: the list also carries "Øv på svake punkter" (courseId).
   const [documents, weakPoints] = await Promise.all([
     listDocuments(supabase, course.id),
     listWeakPoints(supabase, course.id),
@@ -60,6 +61,7 @@ async function CourseContent({ params }: { params: Params }) {
         </Button>
       </HideWhileSourceView>
       <WeakPointsList
+        courseId={course.id}
         data={weakPoints}
         pageCounts={pageCounts}
         detectedLanguages={detectedLanguages}

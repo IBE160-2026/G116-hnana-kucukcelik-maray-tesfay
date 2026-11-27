@@ -185,6 +185,7 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
   - **Weak Points.**
     - A Weak Point is a question whose latest answer is not `correct`.
     - The `weak_points` view (`security_invoker`) is the only way to read Weak Points. No table or column stores them.
+      - Clarification (Story 5.2): `quiz_attempt_questions` is not an exception. It stores which Questions a weak-points quiz attempt (`document_id` null) was started with, in their fixed random order — a snapshot of the attempt's membership taken by `start_weak_points_quiz`. It never changes when Weak Points change, and the view stays the only source of the current Weak Points.
   - **Quiz attempts.**
     - `quiz_attempts` has `course_id` (cascade) and a nullable `document_id` (cascade; null for a weak-points quiz).
     - On finish, an attempt stores `score` (`numeric(5,1)`, since *partly correct* counts as half), `total` (skipped questions excluded) and `weak_point_count_after`, a snapshot of the view's count for that Course and the only stored number derived from Weak Points (FR-25).

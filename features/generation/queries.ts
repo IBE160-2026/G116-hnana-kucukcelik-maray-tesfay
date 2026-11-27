@@ -155,11 +155,16 @@ export async function getLatestJob(
 /** What the item lists need from the job that wrote an item. */
 export type JobInfo ={ lang: ContentLanguage; ended: boolean };
 
+/** How many ids go into one `in` filter (the ids travel in the URL). */
+export const IDS_PER_REQUEST = 100;
+
 /**
  * The Output Language of each job that wrote the items (not the Document's
  * current settings) and whether the job has ended (completed, failed, or a
  * queued/running job that is stale), for the badge state (Story 2.5). One
- * read for all items. Also used by the Weak Point list (Story 3.4).
+ * read per IDS_PER_REQUEST distinct job ids (Story 5.2 review E5: a
+ * weak-points quiz over many Documents must not build an over-long URL).
+ * Also used by the Weak Point list (Story 3.4).
  */
 export async function jobInfos(
   client: GenerationClient,
@@ -169,13 +174,17 @@ export async function jobInfos(
   const infos = new Map<string, JobInfo>();
   const unique = [...new Set(jobIds)];
   if (unique.length === 0) return infos;
-  const jobs = await client
-    .from("generation_jobs")
-    .select("id, output_language, status, heartbeat_at")
-    .in("id", unique);
-  if (jobs.error) throw new Error(`${what} failed: ${jobs.error.code}`);
+  const rows = [];
+  for (let start = 0; start < unique.length; start += IDS_PER_REQUEST) {
+    const jobs = await client
+      .from("generation_jobs")
+      .select("id, output_language, status, heartbeat_at")
+      .in("id", unique.slice(start, start + IDS_PER_REQUEST));
+    if (jobs.error) throw new Error(`${what} failed: ${jobs.error.code}`);
+    rows.push(...(jobs.data ?? []));
+  }
   const now = new Date();
-  for (const job of jobs.data ?? []) {
+  for (const job of rows) {
     infos.set(job.id, {
       lang: job.output_language === "en" ? "en" : "nb",
       ended:
@@ -395,6 +404,79 @@ export async function listQuizQuestions(
     // unverified_reason is not read before an answer (Decision 5).
     ...verificationOf({ ...row, unverified_reason: null }, jobs),
   }));
+}
+
+/** The Document a Question belongs to, as the weak-points quiz needs it (Story 5.2). */
+export type QuizQuestionDocument = {
+  id: string;
+  fileName: string;
+  pageCount: number | null;
+  detectedLanguage: string | null;
+};
+
+/**
+ * A quiz Question with its own Document (Story 5.2, spec decision 7: the
+ * weak-points quiz mixes Documents, so the source chip names the Document
+ * and the source view opens that Document).
+ */
+export type QuizQuestionWithDocument = QuizQuestionView & { document: QuizQuestionDocument };
+
+/** The columns listQuizQuestionsByIds names: listQuizQuestions' plus the Document. */
+export const QUIZ_QUESTIONS_BY_IDS_SELECT =
+  "id, generation_job_id, document_id, type, question, options, verification_status, edited_by_user, documents(id, file_name, page_count, detected_language)";
+
+/**
+ * The caller's quiz Questions with these ids, each with its Document, for
+ * the weak-points quiz (Story 5.2, spec decisions 6 and 10). The same
+ * columns as listQuizQuestions (never the answer key, the source pages or
+ * the unverified reason) plus the Document's id, name, page count and
+ * language. Read in chunks of IDS_PER_REQUEST ids (so never more rows than
+ * PostgREST's max_rows per request); the order is the caller's (it keeps
+ * the snapshot's position order). An id without a row (deleted meanwhile,
+ * or not the caller's: RLS) is left out.
+ */
+export async function listQuizQuestionsByIds(
+  client: GenerationClient,
+  ids: readonly string[],
+): Promise<QuizQuestionWithDocument[]> {
+  const unique = [...new Set(ids)];
+  const rows = [];
+  for (let start = 0; start < unique.length; start += IDS_PER_REQUEST) {
+    const { data, error } = await client
+      .from("questions")
+      .select(QUIZ_QUESTIONS_BY_IDS_SELECT)
+      .in("id", unique.slice(start, start + IDS_PER_REQUEST))
+      .in("type", QUIZ_QUESTION_TYPES);
+    if (error) throw new Error(`listQuizQuestionsByIds failed: ${error.code}`);
+    rows.push(...(data ?? []));
+  }
+  const jobs = await jobInfos(
+    client,
+    rows.map((row) => row.generation_job_id),
+    "listQuizQuestionsByIds",
+  );
+  const byId = new Map<string, QuizQuestionWithDocument>();
+  for (const row of rows) {
+    byId.set(row.id, {
+      id: row.id,
+      type: row.type === "short_answer" ? "short_answer" : "multiple_choice",
+      question: row.question,
+      options: row.type === "short_answer" ? [] : (row.options ?? []),
+      lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
+      // unverified_reason is not read before an answer (Story 3.2 Decision 5).
+      ...verificationOf({ ...row, unverified_reason: null }, jobs),
+      document: {
+        id: row.documents?.id ?? row.document_id,
+        fileName: row.documents?.file_name ?? "",
+        pageCount: row.documents?.page_count ?? null,
+        detectedLanguage: row.documents?.detected_language ?? null,
+      },
+    });
+  }
+  return ids.flatMap((id) => {
+    const question = byId.get(id);
+    return question ? [question] : [];
+  });
 }
 
 /**

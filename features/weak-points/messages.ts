@@ -2,7 +2,11 @@
 // (Story 3.4). Pure: no Supabase or Next.js imports, so the Server Action,
 // the client components and the tests can all use it.
 
-/** The list without Weak Points: the only text shown (Standardvalg, I/O 1). */
+/**
+ * The Course without Weak Points (Story 3.4 Standardvalg, I/O 1). Story 5.2
+ * decision 13: shown once, next to the aria-disabled "Øv på svake punkter",
+ * which it describes.
+ */
 export const EMPTY_WEAK_POINTS = "Ingen svake punkter akkurat nå. Bra jobba!";
 
 /** "1 svakt punkt", "N svake punkter" (N ≥ 2). */

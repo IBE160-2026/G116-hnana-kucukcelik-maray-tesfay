@@ -17,7 +17,8 @@ import { WeakPointsList } from "@/features/weak-points/components/weak-points-li
 import type { WeakPointView, WeakPointsData } from "@/features/weak-points/queries";
 
 // Story 3.4: the Weak Point list on the Course page and its panel, in jsdom.
-// Covered: the empty state alone (I/O 1); the heading "1 svakt punkt" / "N
+// Covered: the empty state (I/O 1; since Story 5.2 decision 13 the text once,
+// next to the aria-disabled "Øv på svake punkter"); the heading "1 svakt punkt" / "N
 // svake punkter", one group per Document in the given order with the file
 // name, the verification badge and the unverified reason, the source chip
 // with the Document name (I/O 2, 3, 20); the panel for both types (I/O 4,
@@ -28,6 +29,14 @@ import type { WeakPointView, WeakPointsData } from "@/features/weak-points/queri
 
 const detailMock = vi.hoisted(() => vi.fn<(id: string) => Promise<WeakPointDetailResult>>());
 vi.mock("@/features/weak-points/detail-action", () => ({ getWeakPointDetail: detailMock }));
+// Story 5.2: "Øv på svake punkter" in the list calls this Server Action.
+const startWeakPointsMock = vi.hoisted(() => vi.fn());
+vi.mock("@/features/quiz/start-weak-points-quiz-action", () => ({ startWeakPointsQuiz: startWeakPointsMock }));
+// Its button refreshes the page after AS201 (review E3), so it needs a router.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
 vi.mock("@/features/documents/source-view-actions", () => ({
   createSourceSignedUrl: vi.fn(async () => ({ ok: true, data: { url: "https://dev.example/sign/1" } })),
 }));
@@ -38,6 +47,7 @@ vi.mock("@/features/material/components/source-view-pdf", () => ({
 }));
 
 const DOC_A = "00000000-0000-4000-8000-00000000000a";
+const COURSE = "00000000-0000-4000-8000-0000000000c0";
 const DOC_B = "00000000-0000-4000-8000-00000000000b";
 
 function point(id: string, question: string, extra: Partial<WeakPointView> = {}): WeakPointView {
@@ -135,16 +145,26 @@ const normalised = (element: Element) => element.textContent?.replace(/\s+/g, " 
 
 function renderList(data: WeakPointsData) {
   const user = userEvent.setup();
-  render(<WeakPointsList data={data} pageCounts={{ [DOC_A]: 3, [DOC_B]: 5 }} />);
+  render(<WeakPointsList courseId={COURSE} data={data} pageCounts={{ [DOC_A]: 3, [DOC_B]: 5 }} />);
   return user;
 }
 
 describe("WeakPointsList: heading, empty state, groups", () => {
-  it("0 Weak Points: only the empty-state text, no heading and no groups (I/O 1)", () => {
-    const { container } = render(<WeakPointsList data={{ total: 0, groups: [] }} />);
-    expect(container.textContent).toBe("Ingen svake punkter akkurat nå. Bra jobba!");
+  // Story 5.2 decision 13 (supersedes Story 3.4 I/O 1 "only the text"): the
+  // aria-disabled "Øv på svake punkter" described by the text, shown once.
+  it("0 Weak Points: the empty-state text once, next to the aria-disabled 'Øv på svake punkter'; no heading and no groups (I/O 1, Story 5.2 decision 13)", () => {
+    const { container } = render(<WeakPointsList courseId={COURSE} data={{ total: 0, groups: [] }} />);
+    expect(container.textContent).toBe("Øv på svake punkterIngen svake punkter akkurat nå. Bra jobba!");
+    expect(container.textContent?.split("Ingen svake punkter akkurat nå. Bra jobba!")).toHaveLength(2);
+    const button = screen.getByRole("button", { name: "Øv på svake punkter" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Ingen svake punkter akkurat nå. Bra jobba!",
+    );
     expect(screen.queryByRole("heading")).toBeNull();
     expect(screen.queryByRole("listitem")).toBeNull();
+    expect(container.querySelector("[data-weak-points]")).toBeNull();
   });
 
   it("1 Weak Point: '1 svakt punkt', its group and its chip with the Document name (I/O 2, 20)", () => {
@@ -404,6 +424,7 @@ describe("B3: an open desktop view hides the rest of the Course page", () => {
           <a href="#last-opp">Last opp</a>
         </HideWhileSourceView>
         <WeakPointsList
+          courseId={COURSE}
           data={data}
           pageCounts={{ [DOC_A]: 3, [DOC_B]: 5 }}
           detectedLanguages={{ [DOC_A]: "nb", [DOC_B]: "en" }}
@@ -429,11 +450,13 @@ describe("B3: an open desktop view hides the rest of the Course page", () => {
     const back = screen.getByRole("link", { name: "Tilbake til kursene" });
     const listHeading = screen.getByRole("heading", { level: 2, name: "3 svake punkter" });
     const documents = screen.getByRole("list", { name: "Dokumenter" });
+    // Story 5.2 review V6: the button next to the heading is hidden with it.
+    const practice = screen.getByRole("button", { name: "Øv på svake punkter" });
     expect(frame().className).toContain("max-w-5xl");
     const chip = chipButton(screen.getAllByRole("listitem")[0], 2);
     await user.click(chip);
     expect(sourceLayer()).not.toBeNull();
-    for (const element of [pageHeading, upload, back, listHeading, documents, groupSections()[1]]) {
+    for (const element of [pageHeading, upload, back, listHeading, practice, documents, groupSections()[1]]) {
       expect(isHidden(element)).toBe(true);
     }
     // Only the open group (whose own list the provider hides) and its split view remain.
@@ -446,7 +469,7 @@ describe("B3: an open desktop view hides the rest of the Course page", () => {
     expect(within(region).getByText("Første spørsmål?")).toBeTruthy();
     await user.click(within(sourceLayer()!).getByRole("button", { name: "Lukk" }));
     await waitFor(() => expect(sourceLayer()).toBeNull());
-    for (const element of [pageHeading, upload, back, listHeading, documents, ...groupSections()]) {
+    for (const element of [pageHeading, upload, back, listHeading, practice, documents, ...groupSections()]) {
       expect(isHidden(element)).toBe(false);
     }
     expect(frame().className).toContain("max-w-5xl");
@@ -471,7 +494,7 @@ const EN_DATA: WeakPointsData = { total: 1, groups: [{ documentId: DOC_A, fileNa
 describe("B4/V9: lang on the panel's text and the source text", () => {
   function renderEnglish() {
     const user = userEvent.setup();
-    render(<WeakPointsList data={EN_DATA} pageCounts={{ [DOC_A]: 3 }} detectedLanguages={{ [DOC_A]: "en" }} />);
+    render(<WeakPointsList courseId={COURSE} data={EN_DATA} pageCounts={{ [DOC_A]: 3 }} detectedLanguages={{ [DOC_A]: "en" }} />);
     return user;
   }
 
@@ -556,7 +579,7 @@ describe("B5: the badge and the reason in the panel and on the pinned copy", () 
 
   it("the pinned copy shows the badge, the reason and the amber border, in a region named by the page title", async () => {
     const user = userEvent.setup();
-    render(<WeakPointsList data={UNVERIFIED} pageCounts={{ [DOC_A]: 3 }} title="IBE160" />);
+    render(<WeakPointsList courseId={COURSE} data={UNVERIFIED} pageCounts={{ [DOC_A]: 3 }} title="IBE160" />);
     await user.click(chipButton(screen.getByRole("listitem"), 1));
     const region = screen.getByRole("region", { name: "IBE160" });
     expect(within(region).getByText("Ikke verifisert")).toBeTruthy();
@@ -689,7 +712,7 @@ describe("V8: focus", () => {
   });
 });
 
-describe("V11: the visual states and no FR-25/FR-27 text", () => {
+describe("V11: the visual states, the FR-27 button (Story 5.2) and no FR-25 text", () => {
   const STATES: WeakPointsData = {
     total: 4,
     groups: [
@@ -707,7 +730,7 @@ describe("V11: the visual states and no FR-25/FR-27 text", () => {
   };
 
   it("badge texts per state, the edited line, the amber border only when unverified", () => {
-    const { container } = render(<WeakPointsList data={STATES} pageCounts={{ [DOC_A]: 3 }} />);
+    const { container } = render(<WeakPointsList courseId={COURSE} data={STATES} pageCounts={{ [DOC_A]: 3 }} />);
     const [checking, notChecked, verified, unverified] = listItems();
     expect(within(checking).getByText("Sjekkes")).toBeTruthy();
     expect(within(notChecked).getByText("Ikke sjekket")).toBeTruthy();
@@ -721,8 +744,12 @@ describe("V11: the visual states and no FR-25/FR-27 text", () => {
       expect(item.className).not.toContain("border-l-4");
       expect(within(item).queryByText(/Ikke støttet/)).toBeNull();
     }
-    // No "Øv på svake punkter" (FR-27) and no "Svake punkter: X → Y" (FR-25).
-    expect(container.textContent).not.toMatch(/Øv på svake punkter|Start quiz/i);
+    // Story 5.2 (FR-27 is built): "Øv på svake punkter" next to the heading,
+    // usable; still no "Start quiz" and no "Svake punkter: X → Y" (FR-25).
+    const practice = screen.getByRole("button", { name: "Øv på svake punkter" });
+    expect(practice.getAttribute("aria-disabled")).toBeNull();
+    expect(practice.closest("div")?.parentElement?.querySelector("h2")?.textContent).toBe("4 svake punkter");
+    expect(container.textContent).not.toMatch(/Start quiz/i);
     expect(container.textContent).not.toContain("→");
   });
 });

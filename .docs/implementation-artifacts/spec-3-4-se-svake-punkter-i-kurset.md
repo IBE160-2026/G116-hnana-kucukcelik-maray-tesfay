@@ -175,6 +175,10 @@ punkter: 7 → 3", FR-25) er begge eksplisitt Tier 2/Epic 5 i PRD-en og bygges *
 - **Overskrift og tom tilstand:** N > 0 viser "N svake punkter" (N ≥ 2) eller "1 svakt punkt".
   N = 0 viser bare teksten «Ingen svake punkter akkurat nå. Bra jobba!», uten overskrift med
   tall og uten dokumentgrupper.
+  *Merknad 2026-11-26: erstattet av Story 5.2 (spec-5-2, beslutning 12/13): ved N = 0 vises den
+  deaktiverte knappen «Øv på svake punkter» (`aria-disabled`, beskrevet av teksten via
+  `aria-describedby`) med teksten én gang ved siden av; listens egen tomme tekst er fjernet.
+  Fortsatt ingen overskrift med tall og ingen dokumentgrupper.*
 - **Panelet er skrivebeskyttet** — ingen handling (ingen "svar på nytt", ingen redigering) kan
   gjøres fra det i denne storyen.
 - **Feil fra `weak_point_detail` i UI:** en enkel feilmelding i panelet (`role="alert"`) og en
@@ -212,6 +216,8 @@ punkter: 7 → 3", FR-25) er begge eksplisitt Tier 2/Epic 5 i PRD-en og bygges *
 ## Grenser
 
 - **FR-27 (øv på svake punkter-quiz) bygges ikke.** Ingen "Start quiz av svake punkter"-knapp.
+  *Merknad 2026-11-26: FR-27 er bygget i Story 5.2 (spec-5-2, beslutning 12/13): «Øv på svake
+  punkter» står ved overskriften «N svake punkter».*
 - **FR-25 (forsøkshistorikk og svak-punkt-trend) bygges ikke.** Ingen "Svake punkter: X → Y".
 - Ingen paginering av listen (samme aksepterte begrensning som andre PostgREST-lesinger i
   prosjektet, E8 fra Story 2.5-reviewen).
@@ -229,7 +235,7 @@ punkter: 7 → 3", FR-25) er begge eksplisitt Tier 2/Epic 5 i PRD-en og bygges *
 
 | # | Inndata/tilstand | Forventet utdata/oppførsel |
 |---|---|---|
-| 1 | Kurs med 0 svake punkter | Bare teksten «Ingen svake punkter akkurat nå. Bra jobba!»; ingen overskrift med tall, ingen dokumentgrupper |
+| 1 | Kurs med 0 svake punkter | Bare teksten «Ingen svake punkter akkurat nå. Bra jobba!»; ingen overskrift med tall, ingen dokumentgrupper. *Merknad 2026-11-26: erstattet av Story 5.2 (beslutning 12/13): teksten én gang, ved siden av den `aria-disabled` knappen «Øv på svake punkter», som den beskriver.* |
 | 2 | Kurs med svake punkter i ett dokument | Overskrift "N svake punkter"/"1 svakt punkt"; én gruppe med dokumentets `file_name`; svake punkter nyeste først; hvert med verifiseringsmerke og kildechip |
 | 3 | Kurs med svake punkter i to dokumenter | To grupper sortert med `Intl.Collator("nb")` på `file_name`; hver kildechip viser dokumentnavnet før sidetallet |
 | 4 | Klikk på et svakt punkt (flervalg) | Panel åpnes med spørsmålstekst, alternativer med riktig alternativ og elevens valg markert, forklaring |
@@ -384,6 +390,7 @@ Pass 2 (2026-11-24, patchrunde), status per rettet rad:
   jobba!» (9); PD-2 som punkt i Verifisering (17); listen over dokumentlisten (20).
 - 2026-11-23: v2 → v2.1. `document_id` (viewets egen kolonne) lagt til i select-strengen i Beslutning 3 og brukt som gruppenøkkel i `listWeakPoints`, siden to opplastede filer kan ha samme `file_name`; `file_name` er bare visningstekst og sorteringsnøkkel. Samspillet i Beslutning 14 er gjort symmetrisk (åpen kildevisning lukkes før spørsmålspanelet åpnes), med ny I/O-rad 7; de påfølgende I/O-radene er nummerert om, henvisningene til E2E-radene er oppdatert til I/O 17–19, og I/O 11 viser nå til rad 10.
 - 2026-11-23: v2.1 frosset (menneskelig godkjenning), med én triviell justering godkjent samtidig: `document_id` som sekundær sorteringsnøkkel for dokumentgruppene i Beslutning 4, for deterministisk rekkefølge ved identisk `file_name`.
+- 2026-11-26: Datert merknad (Story 5.2, spec-5-2 beslutning 12/13), uten å endre originalteksten: Grenser-linjen om FR-27, Standardvalg for den tomme tilstanden og I/O-rad 1 er erstattet av Story 5.2 — «Øv på svake punkter» står ved «N svake punkter», og ved 0 svake punkter vises den deaktiverte knappen med teksten én gang (listens egen tomme tekst er fjernet). `tests/unit/weak-points-list.test.tsx` (tom tilstand og V11/FR-27-sjekken) er oppdatert tilsvarende.
 
 ## Verifisering
 
