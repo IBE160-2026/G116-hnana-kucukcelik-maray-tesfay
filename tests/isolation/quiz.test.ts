@@ -31,8 +31,9 @@ import {
 //   attempt does not finish it; the two short answers are skipped through
 //   skip_question as service_role, then score, total without them,
 //   weak_point_count_after), replay of the last answer after finishing, 55000 for a new
-//   answer on a finished attempt; an attempt without a Document is 22023
-//   (generic message); a stored partly_correct gives a half score (x,5 in
+//   answer on a finished attempt; an attempt without a Document (inserted
+//   directly, so without a Story 5.2 snapshot) is P0002 since migration
+//   20261126163643 (was 22023; "Fant ikke spørsmålet" message); a stored partly_correct gives a half score (x,5 in
 //   the RPC's answer and the numeric row); weak_point_count_after counts
 //   the whole course (also another Document's Weak Point); the lock against
 //   two (20 rounds) and three (20 rounds) concurrent last answers (finished
@@ -423,7 +424,7 @@ describe("quiz: the owner", () => {
     expect(await answerRows(attempt)).toHaveLength(1);
   });
 
-  it("V6: A's own attempt without a Document (document_id null) is 22023; through the action the generic message", async () => {
+  it("V6: A's own attempt without a Document (document_id null, no Story 5.2 snapshot) is P0002; through the action the not-found message", async () => {
     const { data, error } = await userA.client
       .from("quiz_attempts")
       .insert({ user_id: userA.id, course_id: docA.courseId, document_id: null })
@@ -432,12 +433,14 @@ describe("quiz: the owner", () => {
     expect(error).toBeNull();
     const noDocument = data!.id;
     const raw = await rpc(userA, noDocument, mcA[0].id, mcA[0].correct);
-    expect(raw.error?.code).toBe("22023");
+    // Story 5.2 (migration 20261126163643): the 22023 guard is gone; the
+    // Question is not in the attempt's (empty) snapshot, so P0002.
+    expect(raw.error?.code).toBe("P0002");
     expect(raw.data).toBeNull();
     as(userA);
     expect(await answerQuestion(noDocument, mcA[0].id, mcA[0].correct)).toEqual({
       ok: false,
-      error: MESSAGE_GENERIC,
+      error: MESSAGE_QUESTION_NOT_FOUND,
     });
     expect(await answerRows(noDocument)).toEqual([]);
     expect(await attemptRow(noDocument)).toMatchObject({ finished_at: null, score: null });

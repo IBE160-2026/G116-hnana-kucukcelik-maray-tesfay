@@ -570,6 +570,42 @@ export type Database = {
           },
         ]
       }
+      quiz_attempt_questions: {
+        Row: {
+          attempt_id: string
+          position: number
+          question_id: string
+          user_id: string
+        }
+        Insert: {
+          attempt_id: string
+          position: number
+          question_id: string
+          user_id: string
+        }
+        Update: {
+          attempt_id?: string
+          position?: number
+          question_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quiz_attempt_questions_attempt_fkey"
+            columns: ["attempt_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "quiz_attempts"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "quiz_attempt_questions_question_fkey"
+            columns: ["question_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       quiz_attempts: {
         Row: {
           course_id: string
@@ -779,6 +815,15 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      quiz_attempt_has_question: {
+        Args: {
+          p_attempt_id: string
+          p_document_id: string
+          p_question_id: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
       quiz_attempt_is_complete: {
         Args: { p_attempt_id: string; p_document_id: string; p_user_id: string }
         Returns: boolean
@@ -820,6 +865,7 @@ export type Database = {
         }
         Returns: Json
       }
+      start_weak_points_quiz: { Args: { p_course_id: string }; Returns: Json }
       submit_short_answer: {
         Args: {
           p_answer_text: string

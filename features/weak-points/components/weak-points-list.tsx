@@ -8,6 +8,9 @@ import {
   useSourceView,
   type SourceViewControls,
 } from "@/features/material";
+// Story 5.2: the button's own module (a client component and its Server
+// Action), not the features/quiz index, which also carries server-only reads.
+import { StartWeakPointsQuizButton } from "@/features/quiz/start-weak-points-quiz-button";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { EMPTY_WEAK_POINTS, WEAK_POINTS_TEXT, weakPointsHeading } from "../messages";
 import type { WeakPointGroup, WeakPointView, WeakPointsData } from "../queries";
@@ -17,8 +20,11 @@ import { WeakPointDetailSheet, type DetailTarget } from "./weak-point-detail-she
 
 // The Course's Weak Points on the Course page (Story 3.4, FR26, UX-DR5),
 // right under "Last opp" and above the Documents (Decision 15). N = 0 shows
-// only «Ingen svake punkter akkurat nå. Bra jobba!»; otherwise the heading
-// "N svake punkter" / "1 svakt punkt" and one group per Document (sorted by
+// no heading and no groups: since Story 5.2 (decision 13) only the
+// aria-disabled "Øv på svake punkter" with «Ingen svake punkter akkurat nå.
+// Bra jobba!» once next to it (see below); otherwise the heading
+// "N svake punkter" / "1 svakt punkt" with "Øv på svake punkter" next to
+// it, and one group per Document (sorted by
 // the query), each in its own SourceViewProvider since the provider takes
 // one Document (Decision 14). Every Weak Point shows its Question, the
 // verification badge and, when unverified, the reason (Decision 13), the
@@ -41,13 +47,26 @@ import { WeakPointDetailSheet, type DetailTarget } from "./weak-point-detail-she
 // the reason too, and the pinned copy is named by the page's title (B5).
 // "Vis spørsmålet" ignores a second click while the panel is open, so a
 // double click fires one Server Action and does not close the panel (E5).
+//
+// Story 5.2 (FR27, spec 5.2 decision 13; supersedes the empty state above):
+// "Øv på svake punkter" (StartWeakPointsQuizButton) stands next to the
+// "N svake punkter" heading, above the groups, and is hidden with the
+// heading while a desktop source view is open. With 0 Weak Points there is
+// still no heading: the button is shown aria-disabled, described
+// (aria-describedby) by «Ingen svake punkter akkurat nå. Bra jobba!» next to
+// it — the text is shown once, there and nowhere else (the list's own
+// empty-state paragraph from Story 3.4 is gone). That empty block carries
+// no data-weak-points attribute (there is no list).
 
 export function WeakPointsList({
+  courseId,
   data,
   pageCounts = {},
   detectedLanguages = {},
   title,
 }: {
+  /** The Course whose Weak Points these are: "Øv på svake punkter" starts its quiz (Story 5.2). */
+  courseId: string;
   data: WeakPointsData;
   /** documents.page_count by Document id, for "Side N av M" in the source view. */
   pageCounts?: Readonly<Record<string, number | null>>;
@@ -61,6 +80,7 @@ export function WeakPointsList({
   title?: string;
 }) {
   const headingId = useId();
+  const emptyId = useId();
   const [target, setTarget] = useState<(DetailTarget & { documentId: string }) | null>(null);
   // The group whose desktop split view is open, if any (B3).
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -160,14 +180,29 @@ export function WeakPointsList({
   };
 
   if (data.total === 0) {
-    return <p className="text-muted-foreground">{EMPTY_WEAK_POINTS}</p>;
+    // Story 5.2 decision 13: the unavailable button with the text once.
+    return (
+      <div className="flex flex-wrap items-center gap-3" data-weak-points-empty="">
+        <StartWeakPointsQuizButton courseId={courseId} unavailable describedBy={emptyId} />
+        <p id={emptyId} className="text-muted-foreground">
+          {EMPTY_WEAK_POINTS}
+        </p>
+      </div>
+    );
   }
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4" data-weak-points="">
-      <h2 id={headingId} className="text-xl font-semibold" hidden={viewOpen}>
-        {weakPointsHeading(data.total)}
-      </h2>
+      {/* The class, not only the attribute: .flex would beat [hidden]. */}
+      <div
+        className={viewOpen ? "hidden" : "flex flex-wrap items-start justify-between gap-3"}
+        hidden={viewOpen}
+      >
+        <h2 id={headingId} className="text-xl font-semibold">
+          {weakPointsHeading(data.total)}
+        </h2>
+        <StartWeakPointsQuizButton courseId={courseId} />
+      </div>
       {data.groups.map((group) => (
         <WeakPointGroupView
           key={group.documentId}

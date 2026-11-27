@@ -5,6 +5,13 @@
 
 export const QUIZ_TITLE = "Quiz";
 
+/**
+ * Story 5.2 (FR27): the button on the Course page and the h1 of the
+ * weak-points quiz (/courses/[courseId]/quiz/[attemptId]), with the Course
+ * name under it (spec 5.2, section 5).
+ */
+export const WEAK_POINTS_QUIZ_TITLE = "Øv på svake punkter";
+
 export const QUIZ_TEXT = {
   start: "Ta quiz",
   submit: "Svar",
@@ -71,11 +78,22 @@ export const MESSAGE_ATTEMPT_FINISHED = "Denne quizen er allerede ferdig.";
 /** No unanswered Question is left, but the attempt is not finished (Decision 9). */
 export const MESSAGE_QUIZ_GONE =
   "Fant ingen flere spørsmål i denne quizen. Spørsmålene kan ha blitt erstattet av nye.";
+/**
+ * The same state in a weak-points quiz (Story 5.2, human decision H2,
+ * 2026-11-26): its snapshot never gets new Questions, so there is no hint
+ * that they were replaced or that a reload helps; only the way back.
+ */
+export const MESSAGE_COURSE_QUIZ_GONE =
+  "Fant ingen flere spørsmål i denne quizen. Spørsmålene kan ha blitt slettet.";
 /** "Ta quiz" for a Document without Questions (Story 3.3, Decision 10). */
 export const MESSAGE_START_NO_QUESTIONS = "Dokumentet har ingen spørsmål ennå.";
 /** "Ta quiz" for an unknown or foreign Document. */
 export const MESSAGE_START_DOCUMENT_NOT_FOUND = "Fant ikke dokumentet.";
-/** The session is gone when "Ta quiz" is clicked. */
+/** "Øv på svake punkter" when the Course has no Weak Points now (AS201, spec 5.2 section 5). */
+export const MESSAGE_START_NO_WEAK_POINTS = "Du har ingen svake punkter i dette kurset akkurat nå.";
+/** "Øv på svake punkter" for an unknown, foreign or malformed Course (P0002). */
+export const MESSAGE_START_COURSE_NOT_FOUND = "Fant ikke kurset.";
+/** The session is gone when "Ta quiz" (or "Øv på svake punkter") is clicked. */
 export const MESSAGE_START_SESSION_GONE = "Du er ikke lenger logget inn.";
 /** The short-answer evaluation failed (Claude error, timeout, refusal, invalid output). */
 export const MESSAGE_EVALUATION_FAILED = "Kunne ikke vurdere svaret ditt. Prøv igjen, eller hopp over.";
@@ -100,6 +118,25 @@ export function answerErrorMessage(code: string | undefined): string {
       return MESSAGE_QUESTION_NOT_FOUND;
     case "55000":
       return MESSAGE_ATTEMPT_FINISHED;
+    default:
+      return MESSAGE_GENERIC;
+  }
+}
+
+/**
+ * The message for a failed start_weak_points_quiz call (Story 5.2), by
+ * SQLSTATE: 28000 (not signed in) → log in again; AS201 (no Weak Points in
+ * the Course now) and P0002 (unknown or another user's Course, one text)
+ * → their own message; anything else → try again.
+ */
+export function startWeakPointsErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case "28000":
+      return MESSAGE_START_SESSION_GONE;
+    case "AS201":
+      return MESSAGE_START_NO_WEAK_POINTS;
+    case "P0002":
+      return MESSAGE_START_COURSE_NOT_FOUND;
     default:
       return MESSAGE_GENERIC;
   }
