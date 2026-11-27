@@ -6,6 +6,7 @@ import {
   failStaleExtracting,
   listDocuments,
 } from "@/features/documents";
+import { QuizHistory, listCourseQuizHistoryOrEmpty } from "@/features/quiz";
 import {
   CoursePageFrame,
   HideWhileSourceView,
@@ -37,9 +38,15 @@ async function CourseContent({ params }: { params: Params }) {
   // Story 3.4: the Weak Points (from the weak_points view) next to the
   // Documents; both are per-request reads inside the page's Suspense.
   // Story 5.2: the list also carries "Øv på svake punkter" (courseId).
-  const [documents, weakPoints] = await Promise.all([
+  // Story 5.3: the Course's finished quiz attempts and their trend
+  // ("Tidligere quizer", spec 5.3 decision 18), with the same client. A
+  // failed history read never fails the page (review B4 = E3): it is
+  // logged and the page is shown without the section; the other reads
+  // keep failing to the error boundary as before.
+  const [documents, weakPoints, quizHistory] = await Promise.all([
     listDocuments(supabase, course.id),
     listWeakPoints(supabase, course.id),
+    listCourseQuizHistoryOrEmpty(supabase, course.id),
   ]);
   // The source view of each Weak Point group: "Side N av M" and the source
   // text's lang come from the Document list read above.
@@ -52,6 +59,8 @@ async function CourseContent({ params }: { params: Params }) {
 
   // While a Weak Point group's desktop source view is open, everything
   // else on the page is hidden (HideWhileSourceView, CoursePageFrame).
+  // Story 5.3: "Tidligere quizer" (QuizHistory, nothing without a finished
+  // attempt) sits between the Weak Points and the Documents, hidden with them.
   return (
     <>
       <HideWhileSourceView>
@@ -68,6 +77,7 @@ async function CourseContent({ params }: { params: Params }) {
         title={course.name}
       />
       <HideWhileSourceView>
+        <QuizHistory entries={quizHistory} />
         <DocumentList courseId={course.id} documents={documents} />
       </HideWhileSourceView>
     </>

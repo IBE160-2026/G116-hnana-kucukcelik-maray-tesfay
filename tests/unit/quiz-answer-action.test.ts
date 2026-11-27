@@ -92,7 +92,7 @@ describe("answerQuestion", () => {
         args: { p_attempt_id: ATTEMPT, p_question_id: QUESTION, p_chosen_option: 1 },
       },
     ]);
-    expect(result).toEqual({ ok: true, data: { questionId: QUESTION, ...RPC_RESULT } });
+    expect(result).toEqual({ ok: true, data: { questionId: QUESTION, ...RPC_RESULT, previousWeakPointCount: null } });
     expect(info).not.toHaveBeenCalled();
   });
 
@@ -112,7 +112,7 @@ describe("answerQuestion", () => {
     const result = await answerQuestion(ATTEMPT, QUESTION, 3);
     expect(result).toEqual({
       ok: true,
-      data: { questionId: QUESTION, ...RPC_RESULT, chosenOption: 0, alreadyAnswered: true },
+      data: { questionId: QUESTION, ...RPC_RESULT, chosenOption: 0, alreadyAnswered: true, previousWeakPointCount: null },
     });
   });
 

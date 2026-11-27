@@ -11,6 +11,10 @@ import { createClient } from "@/lib/supabase/server";
 // Its own module (a page file may only export the page) so the wiring is
 // tested. The session is wrapped in its own SourceViewProvider titled
 // "Quiz"; a finished attempt passes its stored score (Decision 9).
+// Story 5.3: the score also carries the trend's Y (weakPointCountAfter) and
+// X (previousWeakPointCount, from loadQuiz), and the session is keyed by
+// the attempt (spec 5.3 decision 16), so a new attempt on this route never
+// keeps the previous attempt's client state.
 
 export type QuizParams = Promise<{ documentId: string; attemptId: string }>;
 
@@ -19,14 +23,16 @@ export const SECTION_CLASS = "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-
 export async function QuizContent({ params }: { params: QuizParams }) {
   const { documentId, attemptId } = await params;
   const supabase = await createClient();
-  const { document, attempt, questions, answeredIds, skippedIds } = await loadQuiz(
-    supabase,
-    documentId,
-    attemptId,
-  );
+  const { document, attempt, questions, answeredIds, skippedIds, previousWeakPointCount } =
+    await loadQuiz(supabase, documentId, attemptId);
   const finished =
     attempt.finishedAt !== null
-      ? { score: attempt.score ?? 0, total: attempt.total ?? 0 }
+      ? {
+          score: attempt.score ?? 0,
+          total: attempt.total ?? 0,
+          weakPointCountAfter: attempt.weakPointCountAfter,
+          previousWeakPointCount,
+        }
       : null;
 
   return (
@@ -37,6 +43,7 @@ export async function QuizContent({ params }: { params: QuizParams }) {
           <p className="break-words text-sm text-muted-foreground">{document.file_name}</p>
         </div>
         <QuizSession
+          key={attempt.id}
           attemptId={attempt.id}
           courseId={document.course_id}
           documentId={document.id}

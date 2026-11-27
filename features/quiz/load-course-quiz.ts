@@ -7,6 +7,8 @@ import {
   listAllAnsweredQuestionIds,
   listAllSkippedQuestionIds,
   listAttemptQuestionIds,
+  previousWeakPointCountOrNull,
+  warnIfWeakPointCountMissing,
   type QuizAttempt,
   type QuizClient,
 } from "./queries";
@@ -26,6 +28,9 @@ import {
 // cut by PostgREST's max_rows. A Question deleted since the start is gone
 // from the snapshot (cascade). redirect() and notFound() throw, so they are
 // never called inside a try block.
+// Story 5.3 (spec decisions 13, 14): a finished attempt also gets
+// previousWeakPointCount (X of the score screen's trend), as in loadQuiz;
+// a failed read gives null (no trend) and is logged.
 
 export type CourseQuizData = {
   course: Course;
@@ -34,6 +39,8 @@ export type CourseQuizData = {
   questions: QuizQuestionWithDocument[];
   answeredIds: string[];
   skippedIds: string[];
+  /** Story 5.3: X of the trend for a finished attempt; null otherwise. */
+  previousWeakPointCount: number | null;
 };
 
 const attemptIdSchema = z.guid();
@@ -52,11 +59,16 @@ export async function loadCourseQuiz(
   if (!attemptIdSchema.safeParse(attemptId).success) notFound();
   const attempt = await getCourseQuizAttempt(client, course.id, attemptId);
   if (!attempt) notFound();
-  const [questionIds, answeredIds, skippedIds] = await Promise.all([
+  // Review B6 = E4 = V3: a finished attempt without its count is logged.
+  warnIfWeakPointCountMissing(attempt.finishedAt !== null, attempt.weakPointCountAfter, {
+    attemptId: attempt.id,
+  });
+  const [questionIds, answeredIds, skippedIds, previousWeakPointCount] = await Promise.all([
     listAttemptQuestionIds(client, attempt.id),
     listAllAnsweredQuestionIds(client, attempt.id),
     listAllSkippedQuestionIds(client, attempt.id),
+    attempt.finishedAt !== null ? previousWeakPointCountOrNull(client, attempt.id) : null,
   ]);
   const questions = await listQuizQuestionsByIds(client, questionIds);
-  return { course, attempt, questions, answeredIds, skippedIds };
+  return { course, attempt, questions, answeredIds, skippedIds, previousWeakPointCount };
 }

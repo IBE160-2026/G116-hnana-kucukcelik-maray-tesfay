@@ -50,6 +50,8 @@ import { reloadPage } from "./reload-page";
 import { submitShortAnswer } from "./short-answer-action";
 import type { ShortAnswerData } from "./short-answer-result";
 import { skipQuestion } from "./skip-action";
+import { StartWeakPointsQuizButton } from "./start-weak-points-quiz-button";
+import { WeakPointTrend } from "./weak-point-trend";
 
 // One quiz attempt of a Document's Questions, multiple choice and short
 // answer in one list (Story 3.2, FR22, FR23, UX-DR13–UX-DR15; Story 3.3,
@@ -123,6 +125,19 @@ import { skipQuestion } from "./skip-action";
 // "Tilbake til kurset" (review H2: a reload never brings new Questions into
 // a snapshot), not "Ingen spørsmål ennå.". With a `documentId` nothing changes: no frame (the
 // page draws it and wraps it in its one provider) and the same output.
+//
+// Story 5.3 (FR25, UX-DR15, spec decisions 2, 3, 5, 8, 13–15): the score
+// screen of both quiz types shows, in this order, the score (unchanged,
+// also the 0-of-0 text), "Quizen er ferdig.", the trend "Svake punkter:
+// X → Y" (X: the previous finished attempt's stored count in the Course,
+// from the server; Y: this attempt's; only when X is known, so never for
+// the first finished attempt), "Øv på svake punkter" (available when
+// Y > 0; otherwise aria-disabled and described by «Ingen svake punkter
+// akkurat nå. Bra jobba!», shown once next to it) and "Tilbake til
+// kurset". Focus still goes to the score heading. Both quiz pages key the
+// session by the attempt (decision 16), so "Øv på svake punkter" from a
+// weak-points score screen (same route, new attempt) starts from a fresh
+// session.
 
 /** The slow-state line next to "Svar" appears after this long (UX-DR15). */
 export const SLOW_AFTER_MS = 10_000;
@@ -146,7 +161,29 @@ const OPTION_KEYS = ["1", "2", "3", "4"];
 type Failure = { message: string; attempt: number; timedOut: boolean };
 
 /** The stored result of a finished attempt. */
-export type QuizScore = { score: number; total: number };
+export type QuizScore = {
+  score: number;
+  total: number;
+  /** Story 5.3: Y, the Course's Weak Point count when this attempt finished. */
+  weakPointCountAfter: number | null;
+  /** Story 5.3: X, the previous finished attempt's count; null → no trend. */
+  previousWeakPointCount: number | null;
+};
+
+/** The score screen's values from a finished action result (Story 5.3). */
+function scoreOf(data: {
+  score: number | null;
+  total: number | null;
+  weakPointCountAfter: number | null;
+  previousWeakPointCount: number | null;
+}): QuizScore {
+  return {
+    score: data.score ?? 0,
+    total: data.total ?? 0,
+    weakPointCountAfter: data.weakPointCountAfter,
+    previousWeakPointCount: data.previousWeakPointCount,
+  };
+}
 
 /** A short answer's result with its verdict (an answer, not a skip). */
 export type ShortAnswerFeedback = ShortAnswerData & { verdict: Verdict; feedback: string };
@@ -298,6 +335,7 @@ export function QuizSession({
   const errorId = `${baseId}-error`;
   const answerId = `${baseId}-answer`;
   const hintId = `${baseId}-hint`;
+  const noWeakPointsId = `${baseId}-no-weak-points`;
 
   const current = currentId ? byId.get(currentId) : undefined;
   const isShort = current?.type === "short_answer";
@@ -385,7 +423,7 @@ export function QuizSession({
       const next = new Set(handled).add(data.questionId);
       setHandled(next);
       if (data.finished) {
-        setResult({ score: data.score ?? 0, total: data.total ?? 0 });
+        setResult(scoreOf(data));
       } else {
         setCurrentId(firstUnanswered(ids, next));
       }
@@ -483,7 +521,7 @@ export function QuizSession({
   const next = useCallback(() => {
     if (!feedback) return;
     if (feedback.data.finished) {
-      setResult({ score: feedback.data.score ?? 0, total: feedback.data.total ?? 0 });
+      setResult(scoreOf(feedback.data));
     } else {
       setCurrentId(firstUnanswered(ids, handled));
     }
@@ -505,6 +543,10 @@ export function QuizSession({
     );
 
   if (shownScore) {
+    // Story 5.3: Y and X (decisions 5, 13); the button needs Y > 0 (decision 15).
+    const after = shownScore.weakPointCountAfter;
+    const before = shownScore.previousWeakPointCount;
+    const hasWeakPoints = after !== null && after > 0;
     return frame(
       <div className="flex flex-col gap-3">
         <h2
@@ -520,9 +562,22 @@ export function QuizSession({
             : formatScore(shownScore.score, shownScore.total)}
         </h2>
         <p className="text-muted-foreground">{QUIZ_TEXT.finished}</p>
-        <Button asChild variant="outline" className="self-start">
-          <Link href={`/courses/${courseId}`}>{QUIZ_TEXT.backToCourse}</Link>
-        </Button>
+        {before !== null && after !== null && <WeakPointTrend previous={before} current={after} />}
+        <div className="flex flex-col items-start gap-3" data-score-actions="">
+          {hasWeakPoints ? (
+            <StartWeakPointsQuizButton courseId={courseId} />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <StartWeakPointsQuizButton courseId={courseId} unavailable describedBy={noWeakPointsId} />
+              <p id={noWeakPointsId} className="text-muted-foreground">
+                {QUIZ_TEXT.noWeakPoints}
+              </p>
+            </div>
+          )}
+          <Button asChild variant="outline">
+            <Link href={`/courses/${courseId}`}>{QUIZ_TEXT.backToCourse}</Link>
+          </Button>
+        </div>
       </div>,
     );
   }

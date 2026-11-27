@@ -101,6 +101,7 @@ function answer(questionId: string, extra: Partial<AnswerData> = {}): AnswerData
     score: null,
     total: null,
     weakPointCountAfter: null,
+    previousWeakPointCount: null,
     ...extra,
   };
 }
@@ -673,7 +674,7 @@ describe("QuizSession: reload rebuild and special states (Decision 9)", () => {
   it("a finished attempt shows its stored score at once, with focus", () => {
     renderSession([question(1), question(2)], {
       answeredIds: ["q1", "q2"],
-      finished: { score: 8.5, total: 12 },
+      finished: { score: 8.5, total: 12, weakPointCountAfter: 0, previousWeakPointCount: null },
     });
     expect(heading(2).textContent).toBe("8,5 av 12");
     expect(document.activeElement).toBe(heading(2));
@@ -682,7 +683,7 @@ describe("QuizSession: reload rebuild and special states (Decision 9)", () => {
   });
 
   it("a finished attempt with an empty list still shows the score", () => {
-    renderSession([], { finished: { score: 2, total: 3 } });
+    renderSession([], { finished: { score: 2, total: 3, weakPointCountAfter: 0, previousWeakPointCount: null } });
     expect(heading(2).textContent).toBe("2 av 3");
   });
 
@@ -759,7 +760,7 @@ describe("QuizSession: back/forward to the attempt (E2, I/O 23)", () => {
     // The refreshed server data: the attempt was finished meanwhile.
     view.rerender(
       <Activity mode="visible">
-        <QuizSession {...props("e2-activity", { score: 1.5, total: 2 })} />
+        <QuizSession {...props("e2-activity", { score: 1.5, total: 2, weakPointCountAfter: 0, previousWeakPointCount: null })} />
       </Activity>,
     );
     await tick();
@@ -782,19 +783,19 @@ describe("QuizSession: back/forward to the attempt (E2, I/O 23)", () => {
   it("no refresh when the score is shown", async () => {
     const view = render(
       <Activity mode="visible">
-        <QuizSession {...props("e2-finished", { score: 2, total: 2 })} />
+        <QuizSession {...props("e2-finished", { score: 2, total: 2, weakPointCountAfter: 0, previousWeakPointCount: null })} />
       </Activity>,
     );
     await tick();
     view.rerender(
       <Activity mode="hidden">
-        <QuizSession {...props("e2-finished", { score: 2, total: 2 })} />
+        <QuizSession {...props("e2-finished", { score: 2, total: 2, weakPointCountAfter: 0, previousWeakPointCount: null })} />
       </Activity>,
     );
     await tick();
     view.rerender(
       <Activity mode="visible">
-        <QuizSession {...props("e2-finished", { score: 2, total: 2 })} />
+        <QuizSession {...props("e2-finished", { score: 2, total: 2, weakPointCountAfter: 0, previousWeakPointCount: null })} />
       </Activity>,
     );
     await tick();

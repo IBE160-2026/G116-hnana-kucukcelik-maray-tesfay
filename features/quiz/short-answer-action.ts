@@ -19,6 +19,7 @@ import {
   logQuiz,
   shortAnswerFreshSchema,
   toShortAnswerData,
+  withPreviousWeakPointCount,
   type ShortAnswerActionResult,
 } from "./short-answer-result";
 
@@ -57,6 +58,9 @@ import {
 // one safe Norwegian message (messages.ts: retry, capped, reload or login).
 // Never throws to the client. Logs ids, codes and reasons only, never the
 // answer text, the model answer or the feedback.
+// Story 5.3 (spec decisions 13, 14): a finished result (fresh or a replay)
+// also carries previousWeakPointCount, read afterwards with the user's own
+// session (withPreviousWeakPointCount); the RPCs are unchanged.
 
 const idSchema = z.guid();
 // U+0000 and lone surrogates can never be stored in a text column (22P05),
@@ -112,7 +116,7 @@ export async function submitShortAnswer(
         logQuiz("quiz_short_answer_invalid_result", { userId, ...ids });
         return { ok: false, error: MESSAGE_GENERIC };
       }
-      return { ok: true, data: replay };
+      return { ok: true, data: await withPreviousWeakPointCount(client, replay, { userId, attemptId }) };
     }
 
     // 4. The day's feedback cap, with the user's own session (fast path).
@@ -218,7 +222,7 @@ export async function submitShortAnswer(
       logQuiz("quiz_short_answer_invalid_result", { userId, ...ids });
       return { ok: false, error: MESSAGE_GENERIC };
     }
-    return { ok: true, data: result };
+    return { ok: true, data: await withPreviousWeakPointCount(client, result, { userId, attemptId }) };
   } catch {
     logQuiz("quiz_short_answer_failed", ids);
     return { ok: false, error: MESSAGE_GENERIC };

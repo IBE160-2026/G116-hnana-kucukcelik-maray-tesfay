@@ -1,6 +1,7 @@
 // Europe/Oslo calendar-day logic shared by the daily caps (AD-7): the
 // generation cap (features/generation/cap.ts, 20 jobs) and the feedback cap
-// (features/quiz/cap.ts, 200 short-answer evaluations). Pure.
+// (features/quiz/cap.ts, 200 short-answer evaluations), and the Oslo date
+// of the quiz history (Story 5.3, features/quiz/history-format.ts). Pure.
 
 const TIME_ZONE = "Europe/Oslo";
 
@@ -45,4 +46,14 @@ export function osloDayStart(now: Date): Date {
   const w = wallClock(now.getTime());
   const utcMidnight = Date.UTC(w.year, w.month - 1, w.day);
   return new Date(utcMidnight - osloOffsetMs(utcMidnight));
+}
+
+/**
+ * The Europe/Oslo calendar date (year, month 1–12, day) of `instant`
+ * (Story 5.3, spec decision 17): the quiz history's dates are UTC
+ * timestamps shown as Oslo dates, also on a server that runs in UTC.
+ */
+export function osloCalendarDate(instant: Date): { year: number; month: number; day: number } {
+  const w = wallClock(instant.getTime());
+  return { year: w.year, month: w.month, day: w.day };
 }

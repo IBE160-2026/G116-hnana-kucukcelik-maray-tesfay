@@ -1,5 +1,10 @@
 import { z } from "zod";
 import type { Verdict } from "./messages";
+import {
+  previousWeakPointCountOrNull,
+  warnIfWeakPointCountMissing,
+  type QuizClient,
+} from "./queries";
 
 // The jsonb shape every short-answer RPC returns (Story 3.3, Decisions 1c
 // and 5): short_answer_context's replay, submit_short_answer and
@@ -57,17 +62,58 @@ export type ShortAnswerData = {
   score: number | null;
   total: number | null;
   weakPointCountAfter: number | null;
+  /**
+   * Story 5.3 (spec decisions 13, 14): the previous finished attempt's
+   * weak_point_count_after in the Course, set by the action after the RPC
+   * when the attempt is finished (withPreviousWeakPointCount); null
+   * otherwise, for the first finished attempt, or when the read failed.
+   * Never part of the RPC's answer.
+   */
+  previousWeakPointCount: number | null;
 };
 
 export type ShortAnswerActionResult =
   | { ok: true; data: ShortAnswerData }
   | { ok: false; error: string };
 
-/** The validated result as ShortAnswerData, or null when it fails validation. */
+/**
+ * The validated result as ShortAnswerData (previousWeakPointCount still
+ * null), or null when it fails validation.
+ */
 export function toShortAnswerData(questionId: string, value: unknown): ShortAnswerData | null {
   const parsed = shortAnswerResultSchema.safeParse(value);
   if (!parsed.success) return null;
-  return { questionId, ...parsed.data, sourcePages: parsed.data.sourcePages ?? [] };
+  return {
+    questionId,
+    ...parsed.data,
+    sourcePages: parsed.data.sourcePages ?? [],
+    previousWeakPointCount: null,
+  };
+}
+
+/**
+ * Story 5.3: a finished result with previousWeakPointCount, read with the
+ * caller's user-session client (never the admin client); an unfinished one
+ * as it is. A failed read leaves it null and is logged (decision 14); a
+ * missing weakPointCountAfter is logged too (review B6 = E4 = V3).
+ */
+export async function withPreviousWeakPointCount(
+  client: QuizClient,
+  data: ShortAnswerData,
+  ids: { userId: string; attemptId: string },
+): Promise<ShortAnswerData> {
+  if (!data.finished) return data;
+  // Review B6 = E4 = V3: a finished attempt without its count is logged.
+  warnIfWeakPointCountMissing(true, data.weakPointCountAfter, {
+    userId: ids.userId,
+    attemptId: ids.attemptId,
+    questionId: data.questionId,
+  });
+  const previousWeakPointCount = await previousWeakPointCountOrNull(client, ids.attemptId, {
+    userId: ids.userId,
+    questionId: data.questionId,
+  });
+  return { ...data, previousWeakPointCount };
 }
 
 /** Ids, codes and reasons only: never the answer text or any feedback. */

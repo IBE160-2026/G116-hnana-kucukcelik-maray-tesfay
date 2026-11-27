@@ -8,6 +8,7 @@ import { MESSAGE_GENERIC, MESSAGE_SESSION_GONE, answerErrorMessage } from "./mes
 import {
   logQuiz,
   toShortAnswerData,
+  withPreviousWeakPointCount,
   type ShortAnswerActionResult,
 } from "./short-answer-result";
 
@@ -23,6 +24,8 @@ import {
 // is offered only after a failed evaluation or at the feedback cap; the UI
 // enforces that (Decision 4). No AI call. The admin client is used only for
 // this RPC (AD-3 extension). Never throws to the client; logs ids and codes.
+// Story 5.3 (spec decisions 13, 14): a finished result also carries
+// previousWeakPointCount, read afterwards with the user's own session.
 
 const idSchema = z.guid();
 
@@ -58,7 +61,7 @@ export async function skipQuestion(
       logQuiz("quiz_skip_invalid_result", { userId, ...ids });
       return { ok: false, error: MESSAGE_GENERIC };
     }
-    return { ok: true, data: skipped };
+    return { ok: true, data: await withPreviousWeakPointCount(client, skipped, { userId, attemptId }) };
   } catch {
     logQuiz("quiz_skip_failed", ids);
     return { ok: false, error: MESSAGE_GENERIC };

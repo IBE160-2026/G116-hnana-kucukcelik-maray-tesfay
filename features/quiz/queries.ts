@@ -187,3 +187,196 @@ export async function listAllSkippedQuestionIds(
   );
   return rows.map((row) => row.question_id);
 }
+
+
+// Story 5.3 (FR25, spec decisions 1, 4, 11–13): the quiz history of a
+// Course and the trend of its Weak Points. Same rules as above: the
+// caller's user-session client (RLS: quiz_attempts_owner_all limits every
+// read to the caller's own attempts), never the admin client; throws on a
+// database error. No RPC and no new column: every number is the stored
+// weak_point_count_after of a finished attempt.
+
+/** The most attempts the Course page lists (decision 4: no "vis flere"). */
+export const QUIZ_HISTORY_LIMIT = 20;
+
+/**
+ * How long each of getPreviousWeakPointCount's two reads may take (review
+ * B3 = E1): it runs after the answer is stored, so a hanging connection
+ * must not push the action past the client's ANSWER_TIMEOUT_MS. An abort
+ * comes back from postgrest-js as `{ error }`, so it ends as null.
+ */
+export const PREVIOUS_COUNT_TIMEOUT_MS = 3000;
+
+/**
+ * A failed Story 5.3 read, with the PostgREST SQLSTATE as a field (review
+ * B5); `code` is undefined when there is none (a network error or an
+ * abort comes back with an empty code).
+ */
+export class QuizReadError extends Error {
+  readonly code: string | undefined;
+  constructor(what: string, code: string | undefined) {
+    super(`${what} failed: ${code || "no code"}`);
+    this.name = "QuizReadError";
+    this.code = code || undefined;
+  }
+}
+
+/** The code of a QuizReadError, or undefined for any other error (review B5). */
+export function quizReadErrorCode(error: unknown): string | undefined {
+  return error instanceof QuizReadError ? error.code : undefined;
+}
+
+/**
+ * A JSON log line with ids and an optional code; a missing code is left
+ * out, never written as "undefined" (review B5).
+ */
+export function logQuizRead(
+  event: string,
+  ids: { userId?: string; attemptId?: string; questionId?: string; courseId?: string },
+  code?: string,
+): void {
+  console.info(JSON.stringify({ event, ...ids, ...(code ? { code } : {}) }));
+}
+
+/** One finished attempt in the Course page's history. */
+export type QuizHistoryEntry = {
+  id: string;
+  /** The Document of a Document quiz; null for a weak-points quiz. */
+  documentId: string | null;
+  /** The Document's file name; null for a weak-points quiz. */
+  documentName: string | null;
+  finishedAt: string;
+  score: number;
+  total: number;
+  weakPointCountAfter: number | null;
+};
+
+/**
+ * The caller's finished attempts of both types in this Course, newest
+ * first (finished_at desc, id desc, so equal timestamps have one order),
+ * at most QUIZ_HISTORY_LIMIT (decision 12). Unfinished attempts are left
+ * out. The Document's name is embedded through quiz_attempts_document_fkey
+ * (null for a weak-points attempt). Rows 1 and 2 are also the Course
+ * trend (Y and X, decision 6). Throws a QuizReadError on a database error.
+ */
+export async function listCourseQuizHistory(
+  client: QuizClient,
+  courseId: string,
+): Promise<QuizHistoryEntry[]> {
+  const { data, error } = await client
+    .from("quiz_attempts")
+    .select("id, document_id, finished_at, score, total, weak_point_count_after, documents(file_name)")
+    .eq("course_id", courseId)
+    .not("finished_at", "is", null)
+    .order("finished_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(QUIZ_HISTORY_LIMIT);
+  if (error) throw new QuizReadError("listCourseQuizHistory", error.code);
+  return (data ?? []).flatMap((row) =>
+    row.finished_at === null
+      ? []
+      : [
+          {
+            id: row.id,
+            documentId: row.document_id,
+            documentName: row.documents?.file_name ?? null,
+            finishedAt: row.finished_at,
+            score: row.score ?? 0,
+            total: row.total ?? 0,
+            weakPointCountAfter: row.weak_point_count_after,
+          },
+        ],
+  );
+}
+
+/**
+ * The Course page's history, never breaking the page (review B4 = E3,
+ * the principle of decision 14): a failed read (an error result or a
+ * throw) is logged as quiz_history_failed and gives an empty list, so the
+ * page is shown without "Tidligere quizer".
+ */
+export async function listCourseQuizHistoryOrEmpty(
+  client: QuizClient,
+  courseId: string,
+): Promise<QuizHistoryEntry[]> {
+  try {
+    return await listCourseQuizHistory(client, courseId);
+  } catch (error) {
+    logQuizRead("quiz_history_failed", { courseId }, quizReadErrorCode(error));
+    return [];
+  }
+}
+
+/**
+ * X of the score screen's trend (decision 13): the weak_point_count_after
+ * of the finished attempt in the same Course right before `attemptId` by
+ * (finished_at, id), of either type (decision 2). Relative to the attempt
+ * shown, not to the newest, so reloading an older attempt shows its own
+ * trend. Null when the attempt does not exist, is another student's
+ * (RLS), is unfinished, or is the first finished one in its Course. Each
+ * read is aborted after PREVIOUS_COUNT_TIMEOUT_MS. `attemptId` must
+ * already be a valid UUID. Throws a QuizReadError on a database error.
+ */
+export async function getPreviousWeakPointCount(
+  client: QuizClient,
+  attemptId: string,
+): Promise<number | null> {
+  const own = await client
+    .from("quiz_attempts")
+    .select("id, course_id, finished_at")
+    .eq("id", attemptId)
+    .abortSignal(AbortSignal.timeout(PREVIOUS_COUNT_TIMEOUT_MS))
+    .maybeSingle();
+  if (own.error) throw new QuizReadError("getPreviousWeakPointCount", own.error.code);
+  if (!own.data || own.data.finished_at === null) return null;
+  // Quoted, as `admit` in short-answer-action.ts does: the timestamp's
+  // "+00:00" and its colons must not break the or() filter.
+  const at = JSON.stringify(own.data.finished_at);
+  const previous = await client
+    .from("quiz_attempts")
+    .select("id, weak_point_count_after")
+    .eq("course_id", own.data.course_id)
+    .not("finished_at", "is", null)
+    .or(`finished_at.lt.${at},and(finished_at.eq.${at},id.lt.${own.data.id})`)
+    .order("finished_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .abortSignal(AbortSignal.timeout(PREVIOUS_COUNT_TIMEOUT_MS));
+  if (previous.error) throw new QuizReadError("getPreviousWeakPointCount", previous.error.code);
+  return previous.data?.[0]?.weak_point_count_after ?? null;
+}
+
+/**
+ * getPreviousWeakPointCount for the score screen, which must never break
+ * on it (decision 14): a failed, aborted or throwing read gives null (no
+ * trend; the score is what matters and it is already stored) and is
+ * logged with ids and the SQLSTATE only (none when there is no code).
+ */
+export async function previousWeakPointCountOrNull(
+  client: QuizClient,
+  attemptId: string,
+  ids: { userId?: string; questionId?: string } = {},
+): Promise<number | null> {
+  try {
+    return await getPreviousWeakPointCount(client, attemptId);
+  } catch (error) {
+    logQuizRead("quiz_previous_count_failed", { ...ids, attemptId }, quizReadErrorCode(error));
+    return null;
+  }
+}
+
+/**
+ * Review B6 = E4 = V3: a finished attempt without weak_point_count_after
+ * (unreachable: the finishing UPDATE always sets it) is logged as
+ * quiz_weak_point_count_missing. The UI is unchanged: no trend, and the
+ * button is unavailable.
+ */
+export function warnIfWeakPointCountMissing(
+  finished: boolean,
+  weakPointCountAfter: number | null,
+  ids: { userId?: string; attemptId: string; questionId?: string },
+): void {
+  if (finished && weakPointCountAfter === null) {
+    logQuizRead("quiz_weak_point_count_missing", ids);
+  }
+}

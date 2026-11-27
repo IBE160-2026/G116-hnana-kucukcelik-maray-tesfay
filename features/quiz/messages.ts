@@ -42,6 +42,17 @@ export const QUIZ_TEXT = {
   /** The score screen when every Question was skipped (total 0, I/O 32). */
   noneAnswered: "Ingen spørsmål ble besvart i dette forsøket.",
   backToCourse: "Tilbake til kurset",
+  /**
+   * Story 5.3 (spec 5.3 decision 15): next to the aria-disabled "Øv på
+   * svake punkter" on the score screen when the attempt finished with 0
+   * Weak Points. The same text as EMPTY_WEAK_POINTS on the Course page
+   * (features/weak-points; a unit test keeps them equal); kept here so the
+   * client score screen does not import the weak-points index, which also
+   * carries its server reads.
+   */
+  noWeakPoints: "Ingen svake punkter akkurat nå. Bra jobba!",
+  /** Story 5.3 (decision 18): the Course page section with the finished attempts. */
+  historyHeading: "Tidligere quizer",
   backToDocument: "Tilbake til dokumentet",
   /** A full reload rebuilds the attempt from the database. */
   reload: "Last siden på nytt",

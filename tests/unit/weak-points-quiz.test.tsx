@@ -132,6 +132,7 @@ function answer(questionId: string, extra: Partial<AnswerData> = {}): AnswerData
     score: null,
     total: null,
     weakPointCountAfter: null,
+    previousWeakPointCount: null,
     ...extra,
   };
 }
@@ -426,18 +427,21 @@ describe("QuizSession: a weak-points quiz across Documents (decisions 7, 8)", ()
     expect(h1.closest("[hidden]")).toBeNull();
   });
 
-  it("the score screen is the generic one: 'X av Y' and 'Tilbake til kurset' (decision 2)", async () => {
+  it("the score screen is the generic one: 'X av Y' and 'Tilbake til kurset' (decision 2); Story 5.3: no trend without a previous attempt, and 'Øv på svake punkter' with Y > 0", async () => {
     answerMock.mockResolvedValue({
       ok: true,
-      data: answer("q2", { finished: true, score: 1, total: 3, weakPointCountAfter: 2 }),
+      data: answer("q2", { finished: true, score: 1, total: 3, weakPointCountAfter: 2, previousWeakPointCount: null }),
     });
     const { user } = renderSession({ answeredIds: ["q3", "q1"] });
     await answerShown(user);
     await user.click(screen.getByRole("button", { name: "Neste" }));
     expect(screen.getByRole("heading", { level: 2, name: "1 av 3" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Tilbake til kurset" }).getAttribute("href")).toBe(`/courses/${COURSE}`);
+    // Story 5.3 (decision 8): the first finished attempt in the Course has no trend.
     expect(screen.queryByText(/→/)).toBeNull();
-    expect(screen.queryByRole("button", { name: PRACTICE })).toBeNull();
+    // Story 5.3 (decision 15, superseding 5.2's deferral): the button, available (Y = 2).
+    const practice = screen.getByRole("button", { name: PRACTICE });
+    expect(practice.getAttribute("aria-disabled")).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: PRACTICE })).toBeTruthy();
   });
 
