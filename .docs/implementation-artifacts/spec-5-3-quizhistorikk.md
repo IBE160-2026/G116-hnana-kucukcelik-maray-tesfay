@@ -2,7 +2,7 @@
 spec: spec-5-3-quizhistorikk
 stories: ["5.3 Quizhistorikk og utvikling i svake punkter"]
 epic: 5
-status: frozen
+status: done
 baseline_commit: '388e2c3'
 version: v2
 frs: [FR25]
@@ -206,3 +206,13 @@ Pass 2 (2026-11-27, patchrunde), status per rad:
 - **R3-merknad** — notert i Implementasjonsnotater; `key` beholdes.
 
 Verifisering etter patchen (agenten): `tsc` 0, `lint` 0, `tests/unit` + `tests/security` 73 filer / 1490 tester grønne, `tests/isolation/quiz-history.test.ts` 9/9 mot dev. Del 0–5 uendret (den frosne blokken byte-identisk med agentens øyeblikksbilde før runden; markørene står fortsatt på linje 15 og 116 som ved frysingen).
+
+## Verifisering
+
+- **Prod, menneskelig verifisering (2026-11-27):** i ekte nettleser mot prod (`aistudybuddy-plum.vercel.app`), etter merge `7cf6743` (Vercel success; ingen migrasjon i 5.3):
+  - **Kurssider i flere tilstander:** et kurs med to eller flere fullførte forsøk viser «Tidligere quizer» med dato · type · poengsum og kurstrenden «Svake punkter: X → Y» (beslutning 6, 12, 18); et kurs med nøyaktig ett fullført forsøk viser listen uten kurstrend (beslutning 8); et kurs med 0 svake punkter viser den nedtonede `aria-disabled`-knappen (5.2 beslutning 13).
+  - **Poengskjermen:** riktig rekkefølge (poengsum → «Quizen er ferdig.» → trend → «Øv på svake punkter» og «Tilbake til kurset») og riktig trend etter en svake-punkter-quiz (beslutning 3, 5, 15; del 5).
+  - **Ny start fra poengskjermen:** ga en ny forsøks-id og startet uten rester fra forrige forsøk (beslutning 16).
+  - **Historikken oppdateres** korrekt etter fullføring (beslutning 1, 12).
+- **Automatiske tester (2026-11-27, etter patchrunden):** `npm test` (bygg + vitest, inkl. isolasjonstester mot dev) 88 filer / 1822 tester grønne; `npx tsc --noEmit` 0; `npm run lint` 0; `npm run test:e2e` 1/1.
+- **Nettlesersjekk mot dev (2026-11-27, prod-build, Edge, etter patchrunden):** 14/14 — ingen seksjon uten fullførte forsøk; første forsøk uten trend og med fokus på poengsummen; rekkefølgen på poengskjermen; dokumentquiz «Svake punkter: 3 → 5» med skjermlesertekst «fra 3 til 5», også etter omlasting; knappen fra dokumentquizens poengskjerm starter svake-punkter-quiz (5 spørsmål); svake-punkter-quiz «3 av 5» og «5 → 2»; ny start på samme rute gir «Spørsmål 1 av 2» uten gammel poengskjerm; «2 av 2» og «2 → 0» med `aria-disabled`-knappen og tom-teksten én gang; «Tidligere quizer» med fire rader nyeste først (Oslo-dato, type, poengsum), kurstrenden «2 → 0» og plassering før dokumentlisten; databasen 0, 2, 5, 3 som vist. Testbrukeren slettet, 0 forsøk igjen på dev.
