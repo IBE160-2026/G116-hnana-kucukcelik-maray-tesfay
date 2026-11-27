@@ -2,7 +2,7 @@
 spec: spec-5-2-quiz-med-bare-svake-punkter
 stories: ["5.2 Quiz med bare svake punkter"]
 epic: 5
-status: frozen
+status: done
 baseline_commit: '44064f7'
 version: v2
 frs: [FR27]
@@ -189,3 +189,11 @@ Pass 2 (2026-11-27, patchrunde), status per rad:
 Verifisering etter patchen (2026-11-27): `tsc --noEmit` 0, `npm run lint` 0, `npm test` 84 filer / 1721 tester grønne, `npm run test:e2e` 1/1 grønn. Den kjent ustabile kortsvar-grense-testen (E1/B2 fra Story 3.3, `deferred-work.md`) var grønn i denne kjøringen.
 
 ## Verifisering
+
+- **Prod, menneskelig verifisering (2026-11-27):** i ekte nettleser mot prod (`aistudybuddy-plum.vercel.app`), etter migrasjonen `20261126163643_weak_points_quiz.sql` (prod 24/24) og merge `182fd06` (Vercel success), dokumentert med brukerens egne skjermbilder:
+  - **Knappen ved overskriften:** kurset «hh» (8 svake punkter) viser «Øv på svake punkter» ved overskriften «8 svake punkter» (beslutning 13).
+  - **Tomt kurs:** kurset «yyiyg» (0 svake punkter) viser en grå `aria-disabled`-knapp, og tom-teksten «Ingen svake punkter akkurat nå. Bra jobba!» vises én gang (beslutning 13).
+  - **Svake-punkter-quiz på tvers av dokumenter:** kurset «ede» (5 svake punkter i to dokumenter): startet via knappen, ruten var `/courses/[courseId]/quiz/[attemptId]` med overskriften «Øv på svake punkter» og kursnavnet (beslutning 6, 7). 5 spørsmål fullført, poengskjerm «3 av 5» med «Tilbake til kurset» (beslutning 2). Tilbake på kurssiden: «2 svake punkter», de to gjenværende spørsmålene riktig fordelt på to dokumenter (`lecture-notes-english.md` og `notater-norsk.txt`), hvert med riktig kildechip (dokumentnavnet først).
+  - **Regresjon:** den vanlige dokumentquizen (`/documents/.../quiz/...`) fungerer uendret, inkludert «Tilbake til kurset»-lenken etter fullføring (beslutning 11).
+- **Automatiske tester (2026-11-27, etter patchrunden):** `npm test` (bygg + vitest, inkl. isolasjonstester mot dev) 84 filer / 1721 tester grønne; `npx tsc --noEmit` 0; `npm run lint` 0; `npm run test:e2e` 1/1. Nettlesersjekk mot dev (prod-build, Edge): 11/11 + H2/E3-sjekkene (se Pass 2).
+- **Prod-migrasjon (2026-11-27):** `db push` etter dry-run og eksplisitt godkjenning; `migration list` 24/24 synket på prod og dev; skrivebeskyttede sjekker på prod: alle sju funksjoner identiske med migrasjonsfilen (`prosrc`) med forventede tilganger, `quiz_attempt_questions` med RLS, eierpolicy (select), bare `authenticated=SELECT`, forventede constraints.
