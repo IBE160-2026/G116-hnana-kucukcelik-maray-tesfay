@@ -7,6 +7,8 @@ export type { MarkResult } from "./mark-actions";
 export { listFlashcardMarks } from "./queries";
 export { loadReview } from "./load-review";
 export type { ReviewData } from "./load-review";
+export { loadCourseReview } from "./load-course-review";
+export type { CourseReviewData } from "./load-course-review";
 export {
   MARKS,
   MISS_GAP,
@@ -19,4 +21,10 @@ export {
 export type { Mark, StoredMark } from "./queue";
 export { REVIEW_TEXT, REVIEW_TITLE, progressText } from "./messages";
 export { ReviewSession } from "./review-session";
-export { StartReviewLink, reviewHref } from "./start-review-link";
+export type { CourseReviewCard, ReviewCourse } from "./review-session";
+export {
+  StartCourseReviewLink,
+  StartReviewLink,
+  courseReviewHref,
+  reviewHref,
+} from "./start-review-link";

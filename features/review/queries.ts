@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { IDS_PER_REQUEST } from "@/features/generation";
 import type { Database } from "@/lib/supabase/database.types";
 import { isMark, type StoredMark } from "./queue";
 
@@ -10,19 +11,31 @@ import { isMark, type StoredMark } from "./queue";
 
 export type ReviewClient = SupabaseClient<Database>;
 
-/** The stored marks of the given cards (one per card at most). */
+/**
+ * The stored marks of the given cards (one per card at most). Story 5.4
+ * (spec decision 18): read in chunks of IDS_PER_REQUEST card ids, one `in`
+ * filter per chunk, so a Course review's many cards never build an
+ * over-long URL. A chunk gives at most IDS_PER_REQUEST rows (one mark per
+ * card, flashcard_id is unique), far below max_rows, so no paging. A
+ * Document review (at most 60 cards) is still one request.
+ */
 export async function listFlashcardMarks(
   client: ReviewClient,
   flashcardIds: readonly string[],
 ): Promise<StoredMark[]> {
   if (flashcardIds.length === 0) return [];
-  const { data, error } = await client
-    .from("flashcard_marks")
-    .select("flashcard_id, mark, marked_at")
-    .in("flashcard_id", [...flashcardIds]);
-  if (error) throw new Error(`listFlashcardMarks failed: ${error.code}`);
+  const ids = [...flashcardIds];
+  const rows = [];
+  for (let start = 0; start < ids.length; start += IDS_PER_REQUEST) {
+    const { data, error } = await client
+      .from("flashcard_marks")
+      .select("flashcard_id, mark, marked_at")
+      .in("flashcard_id", ids.slice(start, start + IDS_PER_REQUEST));
+    if (error) throw new Error(`listFlashcardMarks failed: ${error.code}`);
+    rows.push(...(data ?? []));
+  }
   const marks: StoredMark[] = [];
-  for (const row of data ?? []) {
+  for (const row of rows) {
     // An unknown value cannot happen (check constraint); it is skipped.
     if (!isMark(row.mark)) continue;
     marks.push({ flashcardId: row.flashcard_id, mark: row.mark, markedAt: row.marked_at });
