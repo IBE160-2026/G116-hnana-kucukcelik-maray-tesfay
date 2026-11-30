@@ -17,9 +17,11 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type MouseEvent,
   type ReactNode,
   type Ref,
@@ -121,7 +123,24 @@ function saveMark(flashcardId: string, mark: Mark): Promise<MarkResult> {
   return Promise.race([call, timeout]).finally(() => clearTimeout(timer));
 }
 
-export function ReviewSession({
+/**
+ * A fresh session on every fresh navigation to the review (Story 5.4 prod
+ * fix). With cacheComponents, Next.js keeps up to 3 visited routes hidden
+ * in React <Activity> and shows them again with their client state, so
+ * "Start repetisjon" after a finished round (a push to the same URL) would
+ * show the old, empty queue. Keying the session on the router's
+ * bfcacheId (changes on push/replace, also <Link> clicks; stays the same
+ * on back/forward and router.refresh()) remounts it with a new queue from
+ * the server's fresh cards and marks, and keeps the state on back/forward,
+ * as node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md
+ * recommends. Same for the Document review (Story 3.1).
+ */
+export function ReviewSession(props: ComponentProps<typeof ReviewSessionState>) {
+  const { bfcacheId } = useRouter();
+  return <ReviewSessionState key={bfcacheId} {...props} />;
+}
+
+function ReviewSessionState({
   documentId,
   course,
   cards: cardsProp,
@@ -177,6 +196,18 @@ export function ReviewSession({
   const backRef = useRef<HTMLElement | null>(null);
   const failureActionRef = useRef<HTMLElement | null>(null);
   const errorId = useId();
+
+  // The exit guard is reset when the page is hidden (a navigation away,
+  // which Activity turns into a hide, not an unmount), so a session shown
+  // again by back/forward can still be left with "Avslutt repetisjon".
+  // useLayoutEffect, so the cleanup runs before the page is hidden.
+  useLayoutEffect(
+    () => () => {
+      exitingRef.current = false;
+      setExiting(false);
+    },
+    [],
+  );
 
   // Clear the live region, then set the text a moment later, so the same
   // text twice in a row ("1 av 3 kort igjen" after missing the last card)
