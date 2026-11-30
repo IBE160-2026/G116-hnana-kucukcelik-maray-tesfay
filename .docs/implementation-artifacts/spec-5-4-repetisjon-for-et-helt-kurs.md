@@ -2,7 +2,7 @@
 spec: spec-5-4-repetisjon-for-et-helt-kurs
 stories: ["5.4 Repetisjon for et helt kurs"]
 epic: 5
-status: frozen
+status: done
 baseline_commit: '528bc5f'
 version: v2
 frs: [FR20, FR21]
@@ -329,4 +329,26 @@ Pass 2 (2026-11-30, patchrunde), status per rad. F1 ble avgjort av koordinatoren
 
 ## Verifisering
 
-(tom til verifisering)
+- **Prod, menneskelig verifisering (2026-11-30):** i ekte nettleser mot prod (`aistudybuddy-plum.vercel.app`), etter merge `9ea6bfe` og fiksen `b8aaa72` (Vercel success; ingen migrasjon i 5.4). Alle 9 punktene i den manuelle sjekklisten er bekreftet:
+  - **Gruppering per dokument:** kortene kommer gruppert per dokument i dokumentlistens rekkefølge (nyeste først), med `position` innad (beslutning 2).
+  - **Navigasjon:** «Start repetisjon» står rett under «Last opp» og fører til `/courses/[courseId]/repetisjon` (beslutning 1, 3).
+  - **Overskrift:** h1 «Repetisjon» med kursnavnet under (beslutning 10).
+  - **Kildechip:** «Kilde: <dokumentnavn>, s. N», og kildevisningen følger kortets dokument (beslutning 11, UX-DR5).
+  - **Teller over hele kurset:** «Kort N» og «X av Y kort igjen» gjelder hele kurset (beslutning 9).
+  - **Delte merker begge veier (beslutning 5):** testet med riktig metodikk: merk feil, avslutt med en gang, sjekk i den andre visningen. Merket kortet så «Kunne den» da det kom tilbake i samme økt, ble merket overskrevet som spesifisert (siste merke gjelder). Prod-tidsstemplene 2026-11-30 12:39 UTC bekreftet at det var det som skjedde i et første forsøk.
+  - **Bommet kort først:** et kort sist merket «Kunne den ikke» kommer først i ny økt (FR21).
+  - **Avslutt midt i økten:** venter på lagringen og går til kurssiden (beslutning 15, 16).
+  - **Tomt kurs:** ingen «Start repetisjon» (beslutning 4).
+- **Feil funnet og fikset underveis, ikke en regresjon fra 5.4:**
+  - **Symptom:** etter en fullført runde ga «Start repetisjon» med klientnavigasjon samme ferdig-skjerm med 0 kort, og «Avslutt repetisjon» gjorde ingenting.
+  - **Rotårsak:** `cacheComponents`/Activity bevarte klienttilstanden til ruten. Feilen fantes også i dokumentrepetisjonen fra Story 3.1 siden 2026-11-16.
+  - **Fiks:** `9655de9`, merget som `b8aaa72`, i `features/review/review-session.tsx`: nøkkel `useRouter().bfcacheId` og nullstilling av avslutningsvernet når siden skjules.
+  - **Dokumentasjon:** Implementasjonsnotater i denne spec-en og i spec 3.1.
+- **Automatiske tester og bygg:**
+  - Etter patchrunden: `npx tsc --noEmit` 0; `npm run lint` 0; `npx next build` grønt; `npm test` 92 filer / 1887 tester grønne (2026-11-30, ren kjøring etter pause); `npm run test:e2e` 1/1.
+  - Med fiksen: `npm test` 93 filer / 1894 tester grønne (ren kjøring, hele utskriften lagret); `npm run test:e2e` 1/1.
+- **Nettlesersjekk mot dev** (prod-build, Edge, 2026-11-30): 9/9 før merge (`smoke54`). Fiksen er i tillegg verifisert i nettleser i begge moduser:
+  - ny start etter fullført runde gir frisk økt;
+  - «Avslutt» virker hver gang;
+  - tilbake-knappen bevarer økten;
+  - delte merker kurs → dokument og dokument → kurs.
