@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { PAGE_SIZE, readAllPages } from "@/lib/supabase/read-all-pages";
 
 // Reads for the quiz page (Story 3.2): the attempt and which Questions it
 // already has an answer for, or (Story 3.3) has skipped (to rebuild the
@@ -83,29 +84,10 @@ export async function listSkippedQuestionIds(
 // skips are read in pages of PAGE_SIZE rows in a stable order, so a set
 // larger than PostgREST's max_rows (1000) is never cut silently.
 
-/** Rows asked for per request (PostgREST's max_rows today). */
-export const PAGE_SIZE = 1000;
-
-/**
- * Every row of a ranged read, page by page, until a page comes back EMPTY
- * (review E2/V8). The next page starts after the rows actually returned,
- * so a server max_rows below PAGE_SIZE (a short but not final page) never
- * skips or cuts rows; it only costs one more request at the end.
- */
-export async function readAllPages<T>(
-  what: string,
-  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { code?: string } | null }>,
-): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; ) {
-    const { data, error } = await page(from, from + PAGE_SIZE - 1);
-    if (error) throw new Error(`${what} failed: ${error.code}`);
-    const batch = data ?? [];
-    if (batch.length === 0) return rows;
-    rows.push(...batch);
-    from += batch.length;
-  }
-}
+// readAllPages and PAGE_SIZE live in lib/supabase/read-all-pages.ts since
+// Story 5.4 (spec decision 17: the Course review reads its cards with them
+// too), unchanged; re-exported here so the existing imports keep working.
+export { PAGE_SIZE, readAllPages };
 
 /**
  * The caller's weak-points attempt `attemptId` in this Course (document_id

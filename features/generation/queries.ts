@@ -1,4 +1,5 @@
 import { canGround } from "@/lib/ai/grounding";
+import { PAGE_SIZE } from "@/lib/supabase/read-all-pages";
 import { isStaleJob } from "./cap";
 import type { GenerationClient } from "./start";
 import type { GroundingSummary, MaterialCounts } from "./steps";
@@ -368,6 +369,176 @@ export async function listFlashcards(
     lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
     ...verificationOf(row, jobs),
   }));
+}
+
+/** A Flashcard of a Course review (Story 5.4): it carries its own Document. */
+export type CourseFlashcardView = FlashcardView & { documentId: string };
+
+/** The columns listCourseFlashcards names: listFlashcards' plus the Document id. */
+export const COURSE_FLASHCARDS_SELECT =
+  "id, generation_job_id, document_id, position, front, back, source_pages, verification_status, unverified_reason, edited_by_user";
+
+/**
+ * Every Flashcard of the given Documents, for the review of a whole Course
+ * (Story 5.4, spec decisions 2, 8, 12, 14, 17). `documents` is the Course's
+ * Document list in its own order (listDocuments, created_at desc); the
+ * cards come back grouped by Document in that order and in each Document's
+ * `position` order. A Document without cards is simply absent. Nothing is
+ * cut: the Document ids go IDS_PER_REQUEST to a request (URL length), and
+ * each chunk is read page by page (readCourseFlashcardChunk) until an
+ * empty page in the stable order document_id, position, id (a chunk of 100
+ * Documents can hold up to 6000 cards, above PostgREST's max_rows).
+ * Verification and language come from jobInfos, as in listFlashcards. The
+ * caller's user-session client only (RLS); throws on a database error.
+ */
+export async function listCourseFlashcards(
+  client: GenerationClient,
+  documents: readonly { id: string }[],
+): Promise<CourseFlashcardView[]> {
+  const documentIds = [...new Set(documents.map((document) => document.id))];
+  // Keyed by id: a card read twice (cannot happen with the cursor, kept as
+  // a safety net, review F1) is kept once.
+  const byId = new Map<string, CourseFlashcardRow>();
+  for (let start = 0; start < documentIds.length; start += IDS_PER_REQUEST) {
+    const chunk = documentIds.slice(start, start + IDS_PER_REQUEST);
+    for (const row of await readCourseFlashcardChunk(client, chunk)) {
+      if (!byId.has(row.id)) byId.set(row.id, row);
+    }
+  }
+  // Every row's Document is in `documentIds`: the rows were read with
+  // .in("document_id", …) from exactly that list.
+  const documentOrder = new Map(documentIds.map((id, index) => [id, index]));
+  const rows = [...byId.values()].sort(
+    (a, b) =>
+      documentOrder.get(a.document_id)! - documentOrder.get(b.document_id)! ||
+      a.position - b.position ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  const jobs = await jobInfos(
+    client,
+    rows.map((row) => row.generation_job_id),
+    "listCourseFlashcards",
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    documentId: row.document_id,
+    front: row.front,
+    back: row.back,
+    sourcePages: row.source_pages,
+    lang: jobs.get(row.generation_job_id)?.lang ?? "nb",
+    ...verificationOf(row, jobs),
+  }));
+}
+
+type CourseFlashcardRow = {
+  id: string;
+  generation_job_id: string;
+  document_id: string;
+  position: number;
+  front: string;
+  back: string;
+  source_pages: number[];
+  verification_status: string;
+  unverified_reason: string | null;
+  edited_by_user: boolean;
+};
+
+/**
+ * One chunk's cards, read with a cursor (keyset paging, review F1 = B1 =
+ * E1 = V2): each page asks for PAGE_SIZE rows in the order document_id,
+ * position, id, starting strictly after the LAST ROW ACTUALLY READ
+ * ((document_id, position) is unique: position is unique per Document). So
+ * a Document deleted or regenerated between two pages never shifts the
+ * rest, and no untouched card is skipped or read twice, as an offset
+ * could. A short page is not the end (max_rows may be below PAGE_SIZE);
+ * only an EMPTY page ends the chunk, as in readAllPages.
+ */
+async function readCourseFlashcardChunk(
+  client: GenerationClient,
+  chunk: readonly string[],
+): Promise<CourseFlashcardRow[]> {
+  const rows: CourseFlashcardRow[] = [];
+  let last: CourseFlashcardRow | undefined;
+  for (;;) {
+    let query = client
+      .from("flashcards")
+      .select(COURSE_FLASHCARDS_SELECT)
+      .in("document_id", [...chunk]);
+    if (last) {
+      query = query.or(
+        `document_id.gt.${last.document_id},and(document_id.eq.${last.document_id},position.gt.${last.position})`,
+      );
+    }
+    const { data, error } = await query
+      .order("document_id")
+      .order("position")
+      .order("id")
+      .limit(PAGE_SIZE);
+    if (error) throw new Error(`listCourseFlashcards failed: ${error.code}`);
+    const batch = data ?? [];
+    if (batch.length === 0) return rows;
+    rows.push(...batch);
+    last = batch[batch.length - 1];
+  }
+}
+
+/**
+ * How many Flashcards the Course has now, for "Start repetisjon" on the
+ * Course page (Story 5.4, spec decisions 4, 19): one head count over the
+ * Course's Documents (documents!inner on course_id, the form verified on
+ * dev), with the caller's user-session client (RLS: another student's
+ * Course counts 0). Never throws: a failed count (an error answer, a throw
+ * or a rejected request) is logged with the Course id and its code when it
+ * has one (review B2, as listCourseQuizHistoryOrEmpty in 5.3) and gives 0,
+ * so the button is hidden and the page is still shown (the same principle
+ * as 5.3's "Tidligere quizer", review B4 = E3).
+ */
+export async function countCourseFlashcardsOrZero(
+  client: GenerationClient,
+  courseId: string,
+): Promise<number> {
+  try {
+    const { count, error } = await client
+      .from("flashcards")
+      .select("id, documents!inner(course_id)", { count: "exact", head: true })
+      .eq("documents.course_id", courseId);
+    if (error) throw new CourseFlashcardCountError(error.code);
+    return count ?? 0;
+  } catch (error) {
+    logCourseFlashcardCountFailed(courseId, countErrorCode(error));
+    return 0;
+  }
+}
+
+/** A failed count with the database's code (empty → none). */
+class CourseFlashcardCountError extends Error {
+  readonly code: string | undefined;
+  constructor(code: string | undefined) {
+    super(`countCourseFlashcards failed: ${code || "no code"}`);
+    this.name = "CourseFlashcardCountError";
+    this.code = code || undefined;
+  }
+}
+
+/** The code of a failed count, or of any thrown error that carries a string code. */
+function countErrorCode(error: unknown): string | undefined {
+  if (error instanceof CourseFlashcardCountError) return error.code;
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const code = (error as { code: unknown }).code;
+    return typeof code === "string" && code !== "" ? code : undefined;
+  }
+  return undefined;
+}
+
+/** A JSON log line; a missing code is left out, never written as "undefined". */
+function logCourseFlashcardCountFailed(courseId: string, code?: string): void {
+  console.info(
+    JSON.stringify({
+      event: "course_flashcard_count_failed",
+      courseId,
+      ...(code ? { code } : {}),
+    }),
+  );
 }
 
 /**

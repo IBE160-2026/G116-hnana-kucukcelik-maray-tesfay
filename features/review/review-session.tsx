@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import type { FlashcardView } from "@/features/generation";
 import {
   ItemSourceChip,
+  SourceViewProvider,
   UnverifiedReason,
   VerificationBadge,
   itemCardClass,
+  type SourceDocument,
 } from "@/features/material";
 import { isActionSessionExpired } from "@/lib/supabase/session-expired";
 import Link from "next/link";
@@ -27,6 +29,7 @@ import {
   MESSAGE_GENERIC,
   MESSAGE_SESSION_GONE,
   REVIEW_TEXT,
+  REVIEW_TITLE,
   cardHeading,
   failureKindOf,
   progressText,
@@ -54,6 +57,37 @@ import { reloadPage } from "./reload-page";
 // empty) announces the progress and the revealed back. Each card has one
 // source chip (shared by front and back); the source view pins the card as
 // shown. No edit button (Epic 4), no scheduling.
+//
+// Story 5.4 (FR20, FR21, UX-DR5, spec decisions 9–11, 13, 16, 20): an
+// optional Course mode for the review of a whole Course, the same component
+// (never a copy). With `course` (id and name) every card carries its own
+// Document; the queue rules, the texts and the saves are the same. "Kort N"
+// is the card's place in the Course's order and Y of "X av Y kort igjen" is
+// every card of the Course (both already follow `cards`). The session draws
+// its own frame (CourseReviewFrame, after 5.2's CourseQuizFrame): the h1
+// "Repetisjon" with the Course name under it, inside one SourceViewProvider
+// titled "Repetisjon" for the shown card's Document, keyed by the Document
+// so it is rebuilt when the next card is from another Document; the chip
+// names the Document before the page ("Kilde: name, s. N"). The polite live
+// region stays outside that keyed provider, so a Document change never
+// remounts it. "Avslutt repetisjon" keeps its text and its wait for an
+// in-flight save, and goes to the Course page. Without `course` (the
+// Document review) nothing changes: no frame (the page draws it and wraps
+// the session in its one provider) and the same output.
+
+export type ReviewCourse = { id: string; name: string };
+
+/**
+ * A card of the Course review: it always carries its own Document (review
+ * E3: the type makes a Course-mode card without a Document, which would
+ * lose the chip's Document name, a compile error).
+ */
+export type CourseReviewCard = FlashcardView & { document: SourceDocument };
+
+/** A card as the session handles it: a Document card, or a Course card. */
+type ReviewCard = FlashcardView & { document?: SourceDocument };
+
+const COURSE_REVIEW_SECTION_CLASS = "mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 px-4 py-10";
 
 const ARIA_DISABLED_CLASS = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
@@ -89,20 +123,33 @@ function saveMark(flashcardId: string, mark: Mark): Promise<MarkResult> {
 
 export function ReviewSession({
   documentId,
-  cards,
+  course,
+  cards: cardsProp,
   marks,
   emptyText,
-}: {
-  documentId: string;
-  /** The Document's cards in position order (listFlashcards). */
-  cards: FlashcardView[];
+}: (
+  | {
+      documentId: string;
+      course?: undefined;
+      /** The Document's cards in position order (listFlashcards). */
+      cards: FlashcardView[];
+    }
+  | {
+      documentId?: undefined;
+      /** Story 5.4: the Course mode (the review of a whole Course). */
+      course: ReviewCourse;
+      /** Every card of the Course in the Course's order, each with its Document. */
+      cards: CourseReviewCard[];
+    }
+) & {
   /** The stored marks of these cards. */
   marks: StoredMark[];
-  /** Shown instead of a queue when the Document has no cards. */
+  /** Shown instead of a queue when there are no cards. */
   emptyText: string;
 }) {
+  const cards: ReviewCard[] = cardsProp;
   const router = useRouter();
-  const listHref = `/documents/${documentId}/flashcards`;
+  const listHref = course ? `/courses/${course.id}` : `/documents/${documentId}/flashcards`;
   const byId = useMemo(
     () => new Map(cards.map((card, index) => [card.id, { card, number: index + 1 }])),
     [cards],
@@ -250,13 +297,27 @@ export function ReviewSession({
 
   // The live region and "Avslutt repetisjon" stay in the same place in
   // every state, so the region is not remounted when the queue empties.
-  const frame = (body: ReactNode) => (
-    <div className="flex flex-col gap-4">
-      {body}
-      {exitButton}
-      {liveRegion}
-    </div>
-  );
+  // Story 5.4: in Course mode the column is drawn inside CourseReviewFrame
+  // (keyed by the shown card's Document) and the live region is its
+  // sibling, outside the keyed provider, so it is never remounted.
+  const frame = (body: ReactNode) =>
+    course ? (
+      <>
+        <CourseReviewFrame document={current?.card.document ?? null} courseName={course.name}>
+          <div className="flex flex-col gap-4">
+            {body}
+            {exitButton}
+          </div>
+        </CourseReviewFrame>
+        {liveRegion}
+      </>
+    ) : (
+      <div className="flex flex-col gap-4">
+        {body}
+        {exitButton}
+        {liveRegion}
+      </div>
+    );
 
   if (cards.length === 0) {
     return frame(<p className="text-muted-foreground">{emptyText}</p>);
@@ -271,6 +332,8 @@ export function ReviewSession({
   }
 
   const { card, number } = current;
+  // Story 5.4: the chip names the card's Document in Course mode (UX-DR5).
+  const documentName = card.document?.fileName;
   const cardClass = itemCardClass(card.verificationStatus === "unverified");
   const pinned = (
     <div className={cardClass}>
@@ -278,7 +341,7 @@ export function ReviewSession({
         card={card}
         heading={<h2 className="text-base font-semibold">{cardHeading(number)}</h2>}
         revealed={revealed}
-        chip={<ItemSourceChip sourcePages={card.sourcePages} />}
+        chip={<ItemSourceChip sourcePages={card.sourcePages} documentName={documentName} />}
       />
     </div>
   );
@@ -347,7 +410,11 @@ export function ReviewSession({
               inert={saving || undefined}
               onClickCapture={blockWhileSaving}
             >
-              <ItemSourceChip sourcePages={card.sourcePages} item={pinned} />
+              <ItemSourceChip
+                sourcePages={card.sourcePages}
+                documentName={documentName}
+                item={pinned}
+              />
             </div>
           }
         />
@@ -394,6 +461,39 @@ export function ReviewSession({
         </div>
       )}
     </>,
+  );
+}
+
+/**
+ * Story 5.4: the Course review's frame (after 5.2's CourseQuizFrame): the
+ * h1 "Repetisjon" with the Course name under it, inside one
+ * SourceViewProvider titled "Repetisjon" for the shown card's Document,
+ * keyed by the Document (rebuilt on a Document change). Without a card
+ * shown (no cards, or the queue is empty) only the column.
+ */
+function CourseReviewFrame({
+  document,
+  courseName,
+  children,
+}: {
+  document: SourceDocument | null;
+  courseName: string;
+  children: ReactNode;
+}) {
+  const column = (
+    <section className={COURSE_REVIEW_SECTION_CLASS}>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-bold">{REVIEW_TITLE}</h1>
+        <p className="break-words text-sm text-muted-foreground">{courseName}</p>
+      </div>
+      {children}
+    </section>
+  );
+  if (!document) return column;
+  return (
+    <SourceViewProvider key={document.id} document={document} title={REVIEW_TITLE}>
+      {column}
+    </SourceViewProvider>
   );
 }
 

@@ -98,7 +98,8 @@ describe("Story 3.4: the Course page (Decision 15)", () => {
     expect(content).toMatch(
       // Story 5.3 (decision 18): "Tidligere quizer" sits between the Weak
       // Points and the DocumentList, inside the same HideWhileSourceView.
-      />Last opp<\/Link>[\s\S]*<\/Button>\s*<\/HideWhileSourceView>\s*<WeakPointsList\s[^>]*\/>\s*<HideWhileSourceView>\s*<QuizHistory entries=\{quizHistory\} \/>\s*<DocumentList /,
+      // Story 5.4 (decision 3): "Start repetisjon" right under "Last opp".
+      />Last opp<\/Link>[\s\S]*<\/Button>\s*<StartCourseReviewLink [^>]*\/>\s*<\/HideWhileSourceView>\s*<WeakPointsList\s[^>]*\/>\s*<HideWhileSourceView>\s*<QuizHistory entries=\{quizHistory\} \/>\s*<DocumentList /,
     );
     const shell = page.slice(page.indexOf("export default function"));
     expect(shell).toMatch(/<Suspense[\s\S]*<CourseContent params=\{params\} \/>[\s\S]*<\/Suspense>/);
@@ -108,7 +109,10 @@ describe("Story 3.4: the Course page (Decision 15)", () => {
   it("B3/B4: the frame hides the h1, 'Last opp', the Document list and the back link; the list gets lang and title", () => {
     const page = code(COURSE_PAGE);
     const content = page.slice(page.indexOf("async function CourseContent"), page.indexOf("export default function"));
-    expect(content).toMatch(/<HideWhileSourceView>\s*<h1 [\s\S]*>Last opp<\/Link>\s*<\/Button>\s*<\/HideWhileSourceView>/);
+    // Story 5.4 (decision 3): "Start repetisjon" in the same HideWhileSourceView.
+    expect(content).toMatch(
+      /<HideWhileSourceView>\s*<h1 [\s\S]*>Last opp<\/Link>\s*<\/Button>\s*<StartCourseReviewLink [^>]*\/>\s*<\/HideWhileSourceView>/,
+    );
     expect(content).toMatch(
       /<HideWhileSourceView>\s*<QuizHistory entries=\{quizHistory\} \/>\s*<DocumentList [^>]*\/>\s*<\/HideWhileSourceView>/,
     );

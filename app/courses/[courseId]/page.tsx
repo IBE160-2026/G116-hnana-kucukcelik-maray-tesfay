@@ -6,7 +6,9 @@ import {
   failStaleExtracting,
   listDocuments,
 } from "@/features/documents";
+import { countCourseFlashcardsOrZero } from "@/features/generation";
 import { QuizHistory, listCourseQuizHistoryOrEmpty } from "@/features/quiz";
+import { StartCourseReviewLink } from "@/features/review";
 import {
   CoursePageFrame,
   HideWhileSourceView,
@@ -43,10 +45,14 @@ async function CourseContent({ params }: { params: Params }) {
   // failed history read never fails the page (review B4 = E3): it is
   // logged and the page is shown without the section; the other reads
   // keep failing to the error boundary as before.
-  const [documents, weakPoints, quizHistory] = await Promise.all([
+  // Story 5.4 (spec decisions 3, 4, 19): the Course's card count for
+  // "Start repetisjon", with the same client and the same soft failure as
+  // the history: a failed count is logged and gives 0 (no button).
+  const [documents, weakPoints, quizHistory, courseCardCount] = await Promise.all([
     listDocuments(supabase, course.id),
     listWeakPoints(supabase, course.id),
     listCourseQuizHistoryOrEmpty(supabase, course.id),
+    countCourseFlashcardsOrZero(supabase, course.id),
   ]);
   // The source view of each Weak Point group: "Side N av M" and the source
   // text's lang come from the Document list read above.
@@ -68,6 +74,7 @@ async function CourseContent({ params }: { params: Params }) {
         <Button asChild className="self-start">
           <Link href={`/courses/${course.id}/upload`}>Last opp</Link>
         </Button>
+        <StartCourseReviewLink courseId={course.id} cardCount={courseCardCount} />
       </HideWhileSourceView>
       <WeakPointsList
         courseId={course.id}

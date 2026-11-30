@@ -25,3 +25,27 @@ export function StartReviewLink({
     </Button>
   );
 }
+
+// Story 5.4 (spec decisions 3, 4, 19): "Start repetisjon" for a whole
+// Course, on its own line right under "Last opp" on the Course page. The
+// same link pattern (no Server Action) and the same rule: nothing for a
+// Course without cards (a failed count also gives 0, so no button).
+
+export function courseReviewHref(courseId: string): string {
+  return `/courses/${courseId}/repetisjon`;
+}
+
+export function StartCourseReviewLink({
+  courseId,
+  cardCount,
+}: {
+  courseId: string;
+  cardCount: number;
+}) {
+  if (cardCount <= 0) return null;
+  return (
+    <Button asChild className="self-start">
+      <Link href={courseReviewHref(courseId)}>{REVIEW_TEXT.start}</Link>
+    </Button>
+  );
+}

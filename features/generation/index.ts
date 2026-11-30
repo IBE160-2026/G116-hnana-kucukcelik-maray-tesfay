@@ -3,11 +3,14 @@
 
 export { regenerateMaterial, retryGeneration, startGeneration } from "./actions";
 export {
+  IDS_PER_REQUEST,
+  countCourseFlashcardsOrZero,
   countQuizQuestions,
   getGroundingSummary,
   getLatestJob,
   getMaterialCounts,
   jobInfos,
+  listCourseFlashcards,
   listFlashcards,
   listKeyConcepts,
   listMaterialKinds,
@@ -19,6 +22,7 @@ export {
 } from "./queries";
 export type {
   ContentLanguage,
+  CourseFlashcardView,
   StoredMaterialKind,
   FlashcardView,
   GenerationJob,

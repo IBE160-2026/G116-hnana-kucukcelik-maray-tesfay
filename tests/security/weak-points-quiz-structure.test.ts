@@ -148,7 +148,10 @@ describe("Story 5.2: the course route (decision 6)", () => {
 
   it("the membership, the answers and the skips of a weak-points attempt are read in pages (decision 10)", () => {
     const queries = code(QUERIES);
-    expect(queries).toMatch(/export const PAGE_SIZE = 1000;/);
+    // Story 5.4 (spec decision 17): PAGE_SIZE and readAllPages moved,
+    // unchanged, to a shared module; features/quiz imports them from there.
+    expect(code("lib/supabase/read-all-pages.ts")).toMatch(/export const PAGE_SIZE = 1000;/);
+    expect(queries).toMatch(/import \{ PAGE_SIZE, readAllPages \} from "@\/lib\/supabase\/read-all-pages";/);
     for (const name of ["listAttemptQuestionIds", "listAllAnsweredQuestionIds", "listAllSkippedQuestionIds"]) {
       const body = queries.slice(queries.indexOf(`export async function ${name}`));
       const end = body.indexOf("\n}\n");
