@@ -42,6 +42,7 @@ import {
   type OpenSourceOptions,
   type SourceViewControls,
 } from "../source-view-context";
+import { PdfErrorBoundary } from "./pdf-error-boundary";
 import { PageSkeleton, SourceViewText } from "./source-view-text";
 
 // The source view (Story 2.6, FR18, UX-DR6, UX-DR7, UX-DR19): the referenced
@@ -674,7 +675,12 @@ function PdfPage({
       ) : url.status === "loading" ? (
         <PageSkeleton />
       ) : (
-        <SourceViewPdf url={url.value} pageNumber={page} onError={fail} />
+        // Anything the PDF component throws (a failed chunk import, a
+        // synchronous pdf.js error react-pdf does not catch) becomes this
+        // view's error state, never the route's error page.
+        <PdfErrorBoundary onError={fail} fallback={<PageSkeleton />}>
+          <SourceViewPdf url={url.value} pageNumber={page} onError={fail} />
+        </PdfErrorBoundary>
       )}
     </div>
   );

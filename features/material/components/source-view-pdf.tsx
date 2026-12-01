@@ -1,5 +1,7 @@
 "use client";
 
+// The polyfills first, before pdf.js (Decision 2 addendum, pdfjs-polyfills.ts).
+import "../pdfjs-polyfills";
 import { useCallback, useEffect, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -14,11 +16,19 @@ import { PageSkeleton } from "./source-view-text";
 // The page fits the panel width; the canvas is aria-hidden and the text
 // layer follows it in the reading order. Load and render errors go to
 // onError, which shows the source view's error state. Zoom is never blocked.
-
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
+//
+// Decision 2 addendum (2026-12-01): the worker is our own entry,
+// ../pdf-worker.ts, which installs the polyfills inside the worker before
+// pdf.js's worker code (the worker has its own global scope). Turbopack
+// bundles it from the literal `new Worker(new URL(...), { type: "module" })`.
+// One worker for the page's lifetime; pdf.js reuses a given port across
+// Documents. Anything this throws fails the chunk import, which the source
+// view's PdfErrorBoundary turns into its own error state.
+if (typeof Worker !== "undefined") {
+  pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL("../pdf-worker.ts", import.meta.url), {
+    type: "module",
+  });
+}
 
 /**
  * pdf.js loading options (review patch E4): no streaming and no background
