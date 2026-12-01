@@ -295,6 +295,9 @@ test("every app page fits 360 and 768 px and allows zoom; dialogs, sheets and fe
   page,
 }) => {
   const s = seed!;
+  // Uncaught errors (checked at the source view, fix 2026-12-01).
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(`${error.name}: ${error.message}`));
   await logIn(page, s);
   const routes = appRoutes(s);
   for (const route of routes) await checkRoute(page, route, VIEWPORT.width);
@@ -363,6 +366,13 @@ test("every app page fits 360 and 768 px and allows zoom; dialogs, sheets and fe
   await expect(sheet.getByRole("button", { name: "Lukk" })).toBeVisible();
   // The source page itself rendered (react-pdf's canvas), not an error.
   await expect(sheet.locator("canvas").first()).toBeVisible();
+  // Fix 2026-12-01 (Story 2.6 Decision 2 addendum): through our own worker
+  // entry (features/material/pdf-worker.ts, polyfills first), pdf.js also
+  // built the text layer, the view shows no error state, and nothing threw.
+  await expect(sheet.locator(".textLayer span").first()).toBeAttached();
+  await expect(sheet.getByText("Vi fikk ikke vist siden.")).toHaveCount(0);
+  expect(page.workers().length, "the pdf.js module worker").toBeGreaterThan(0);
+  expect(pageErrors, "uncaught errors on the page").toEqual([]);
   await expectFullScreenSheet(sheet, "source view Sheet");
   await sheet.getByRole("button", { name: "Lukk" }).click();
   await expect(sheet).toBeHidden();

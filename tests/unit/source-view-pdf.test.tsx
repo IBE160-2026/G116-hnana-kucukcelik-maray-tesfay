@@ -8,14 +8,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // and lets the tests fire react-pdf's error callbacks, so the aria-hidden
 // canvas, the error wiring, the file/pageNumber pass-through, the stable
 // loading options and the local worker are the component's, not the mock's.
+// Fix 2026-12-01 (Decision 2 addendum): the worker is now a module worker
+// on our own entry, features/material/pdf-worker.ts.
 
 type Recorded = Record<string, unknown> & { children?: unknown };
 
-const pdf = vi.hoisted(() => ({
-  documentProps: [] as Record<string, unknown>[],
-  pageProps: [] as Record<string, unknown>[],
-  workerOptions: { workerSrc: "" },
-}));
+const pdf = vi.hoisted(() => {
+  // jsdom has no Worker; the component creates its pdf.js worker when the
+  // module loads (Decision 2 addendum), so a recording fake is installed
+  // before the import.
+  class FakeWorker {
+    constructor(
+      public url: URL | string,
+      public options?: WorkerOptions,
+    ) {}
+  }
+  (globalThis as { Worker?: unknown }).Worker = FakeWorker;
+  return {
+    documentProps: [] as Record<string, unknown>[],
+    pageProps: [] as Record<string, unknown>[],
+    workerOptions: { workerSrc: "", workerPort: null as unknown },
+    FakeWorker,
+  };
+});
 
 vi.mock("react-pdf", () => ({
   pdfjs: { GlobalWorkerOptions: pdf.workerOptions },
@@ -125,9 +140,14 @@ describe("SourceViewPdf (react-pdf mocked)", () => {
     expect(screen.getByTestId("page").getAttribute("data-width")).toBe("500");
   });
 
-  it("the worker is the local pdfjs-dist file, never a CDN", () => {
-    const src = pdf.workerOptions.workerSrc;
-    expect(src).toMatch(/pdfjs-dist\/build\/pdf\.worker\.min\.mjs$/);
+  it("the worker is our own module worker (pdf-worker.ts, polyfills first), never a CDN", () => {
+    // Decision 2 addendum (2026-12-01): a port, not a workerSrc.
+    expect(pdf.workerOptions.workerSrc).toBe("");
+    const port = pdf.workerOptions.workerPort as InstanceType<typeof pdf.FakeWorker>;
+    expect(port).toBeInstanceOf(pdf.FakeWorker);
+    expect(port.options).toEqual({ type: "module" });
+    const src = String(port.url);
+    expect(new URL(src, window.location.href).pathname).toBe("/features/material/pdf-worker.ts");
     expect(src).not.toMatch(/unpkg|jsdelivr|cdnjs|cdn\./i);
     // Resolved by the bundler next to the app (here Vite's own origin).
     expect(new URL(src, window.location.href).origin).toBe(window.location.origin);

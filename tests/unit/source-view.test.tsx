@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DropdownMenu,
@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   createSourceSignedUrl: vi.fn(),
   getDocumentPageText: vi.fn(),
   pdfProps: [] as { url: string; pageNumber: number }[],
+  /** How the mocked PDF component throws (fix/source-view-pdf-errors). */
+  pdfThrow: "none" as "none" | "render" | "effect",
 }));
 
 vi.mock("@/features/documents/source-view-actions", () => ({
@@ -50,9 +52,19 @@ vi.mock("react-resizable-panels", async () =>
   import("../../node_modules/react-resizable-panels/dist/react-resizable-panels.browser.development.esm.js"),
 );
 
+/** Throws in an effect, as react-pdf's Canvas does when page.render() throws. */
+function ThrowInEffect() {
+  useEffect(() => {
+    throw new TypeError("this.x.getOrInsertComputed is not a function");
+  }, []);
+  return null;
+}
+
 vi.mock("@/features/material/components/source-view-pdf", () => ({
   SourceViewPdf: (props: { url: string; pageNumber: number; onError: () => void }) => {
     mocks.pdfProps.push({ url: props.url, pageNumber: props.pageNumber });
+    if (mocks.pdfThrow === "render") throw new ReferenceError("Iterator is not defined");
+    if (mocks.pdfThrow === "effect") return <ThrowInEffect />;
     return (
       <div data-testid="pdf-page" data-url={props.url} data-page={props.pageNumber}>
         <canvas aria-hidden="true" />
@@ -105,6 +117,7 @@ class FakeResizeObserver {
 beforeEach(() => {
   urlCount = 0;
   mocks.pdfProps.length = 0;
+  mocks.pdfThrow = "none";
   mocks.createSourceSignedUrl.mockReset().mockImplementation(signedOk);
   mocks.getDocumentPageText.mockReset().mockResolvedValue("Fremmednøkler sikrer referanseintegritet.");
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
@@ -530,6 +543,29 @@ describe("source view, desktop (>= lg)", () => {
     // Focus goes back to the heading (the button it was on is gone).
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Side 2 av 5" }));
   });
+
+  // fix/source-view-pdf-errors: an exception from the PDF component itself
+  // (in render, or in an effect like react-pdf's page.render() call) stays in
+  // the source view; the page around it (the list) is still there.
+  for (const where of ["render", "effect"] as const) {
+    it(`an exception thrown by the PDF component (${where}) is the view's error state, not a crash`, async () => {
+      // React logs caught errors to console.error; keep the output clean.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const user = renderView();
+      await openAt(user, 2);
+      mocks.pdfThrow = where;
+      // A retry remounts the page, so the next mount throws.
+      await user.click(screen.getByRole("button", { name: "Neste side" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Vi fikk ikke vist siden.");
+      expect(within(alert).getByRole("button", { name: "Prøv igjen" })).toBeTruthy();
+      expect(screen.getByTestId("list")).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Side 3 av 5" })).toBeTruthy();
+      // "Vis som tekst" from there still shows the page's text.
+      await user.click(within(alert).getByRole("button", { name: "Vis som tekst" }));
+      expect(await screen.findByText("Fremmednøkler sikrer referanseintegritet.")).toBeTruthy();
+    });
+  }
 
   it("a failed page-text read in text mode: error with Prøv igjen only", async () => {
     mocks.getDocumentPageText.mockRejectedValueOnce(new Error("getDocumentPageText failed: 500"));
