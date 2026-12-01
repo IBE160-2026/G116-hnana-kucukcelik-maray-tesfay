@@ -16,8 +16,15 @@
 // feedback call) gets an HTTP 400 error, so an unexpected call fails
 // visibly instead of getting some answer.
 //
-// GET /health → 200 "ok"; GET /__stats → JSON counts per kind plus "other"
-// and "keyMismatch".
+// Story 6.1 + 6.2 (spec 6): the Document Q&A call (output schema with the
+// keys found, answer and source_pages) is answered by qaAnswerFor and counted
+// as "qa": a question naming "VM" is not in the Document (found false, no
+// pages); any other question is answered with page 1's own text (so the
+// grounding check verifies it, source page 1); a follow-up (the request has
+// an <earlier_question>) starts with "Enklere sagt: ".
+//
+// GET /health → 200 "ok"; GET /__stats → JSON counts per kind plus "qa",
+// "other" and "keyMismatch".
 // Never logs a request header or body (the app sends a dummy key anyway).
 //
 // Review patch (2026-11-24): a POST whose x-api-key header is not the dummy
@@ -37,7 +44,7 @@ const HOST = "127.0.0.1";
 /** Characters per text_delta chunk. */
 const CHUNK = 200;
 
-const stats = Object.fromEntries([...GENERATION_KINDS, "other", "keyMismatch"].map((kind) => [kind, 0]));
+const stats = Object.fromEntries([...GENERATION_KINDS, "qa", "other", "keyMismatch"].map((kind) => [kind, 0]));
 let messageCounter = 0;
 
 function sendJson(res, status, value) {
@@ -74,6 +81,35 @@ export function answerFor(body) {
   const keys = Object.keys(properties);
   if (keys.length !== 1) return null;
   return Object.hasOwn(FIXED_ANSWERS, keys[0]) ? FIXED_ANSWERS[keys[0]] : null;
+}
+
+/** The text of the request's user message (a string or text content blocks). */
+function userText(body) {
+  const content = body?.messages?.[0]?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map((block) => (typeof block?.text === "string" ? block.text : "")).join("\n\n");
+  }
+  return "";
+}
+
+/** The fixed Q&A answer for a Q&A request, or null when it is not one. */
+export function qaAnswerFor(body) {
+  const properties = body?.output_config?.format?.schema?.properties;
+  if (!properties || typeof properties !== "object") return null;
+  const keys = Object.keys(properties).sort().join(",");
+  if (keys !== "answer,found,source_pages") return null;
+  const text = userText(body);
+  const question = /<student_question>\n([\s\S]*?)\n<\/student_question>/.exec(text)?.[1] ?? "";
+  if (/\bVM\b/.test(question)) {
+    return { kind: "qa", answer: { found: false, answer: "Dokumentet sier ikke noe om dette.", source_pages: [] } };
+  }
+  const page1 = /<page n="1">\n([\s\S]*?)\n<\/page>/.exec(text)?.[1] ?? "";
+  const followUp = text.includes("<earlier_question>");
+  return {
+    kind: "qa",
+    answer: { found: true, answer: followUp ? `Enklere sagt: ${page1}` : page1, source_pages: [1] },
+  };
 }
 
 function event(res, name, data) {
@@ -162,9 +198,9 @@ const server = createServer(async (req, res) => {
       sendError(res, "only streaming requests are answered");
       return;
     }
-    const fixed = answerFor(body);
+    const fixed = answerFor(body) ?? qaAnswerFor(body);
     if (!fixed) {
-      sendError(res, "not one of the four generation calls");
+      sendError(res, "not one of the four generation calls or a Q&A call");
       return;
     }
     stats[fixed.kind] += 1;

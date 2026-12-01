@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import { ThemeProvider } from "next-themes";
+import { Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { QaSessionReset } from "@/features/qa";
 import "./globals.css";
 
 const defaultUrl = process.env.VERCEL_URL
@@ -36,6 +38,10 @@ export default function RootLayout({
         >
           {children}
           <Toaster />
+          {/* Spec 6, Decision 5: empties the Q&A Session when the path leaves its Document. */}
+          <Suspense fallback={null}>
+            <QaSessionReset />
+          </Suspense>
         </ThemeProvider>
       </body>
     </html>

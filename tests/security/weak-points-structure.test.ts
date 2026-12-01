@@ -143,8 +143,13 @@ describe("Story 3.4: the E2E setup (Decisions 7–10)", () => {
     const specs = listFiles(join(ROOT, "tests"))
       .map((file) => relative(ROOT, file).split(sep).join("/"))
       .filter((file) => file.endsWith(".spec.ts"));
-    // Story 5.5 (decision 4) added the mobile-layout test.
-    expect(specs.sort()).toEqual(["tests/e2e/core-loop.spec.ts", "tests/e2e/mobile-layout.spec.ts"]);
+    // Story 5.5 (decision 4) added the mobile-layout test; Story 6.1 + 6.2
+    // (spec 6, task 7) the Q&A flow.
+    expect(specs.sort()).toEqual([
+      "tests/e2e/core-loop.spec.ts",
+      "tests/e2e/mobile-layout.spec.ts",
+      "tests/e2e/qa.spec.ts",
+    ]);
     expect(JSON.parse(read("package.json")).scripts["test:e2e"]).toBe("playwright test");
   });
 

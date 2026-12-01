@@ -16,6 +16,8 @@ export type Database = {
     Tables: {
       ai_calls: {
         Row: {
+          cache_creation_input_tokens: number
+          cache_read_input_tokens: number
           cost_estimate_usd: number
           created_at: string
           duration_ms: number
@@ -28,7 +30,10 @@ export type Database = {
           output_tokens: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
+          cache_creation_input_tokens?: number
+          cache_read_input_tokens?: number
           cost_estimate_usd?: number
           created_at?: string
           duration_ms?: number
@@ -42,6 +47,8 @@ export type Database = {
           user_id: string
         }
         Update: {
+          cache_creation_input_tokens?: number
+          cache_read_input_tokens?: number
           cost_estimate_usd?: number
           created_at?: string
           duration_ms?: number
@@ -71,6 +78,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -93,6 +101,7 @@ export type Database = {
           text: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           document_id: string
           id?: string
@@ -132,6 +141,7 @@ export type Database = {
           storage_path: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           course_id: string
           created_at?: string
@@ -178,6 +188,7 @@ export type Database = {
           marked_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           flashcard_id: string
           id?: string
@@ -218,6 +229,7 @@ export type Database = {
           user_id: string
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           back: string
           created_at?: string
@@ -284,6 +296,7 @@ export type Database = {
           steps_done: string[]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           conflict_retry_count?: number
           created_at?: string
@@ -346,6 +359,7 @@ export type Database = {
           user_id: string
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           definition: string
@@ -399,6 +413,7 @@ export type Database = {
           processing_notice_ack_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           processing_notice_ack_at?: string | null
@@ -422,6 +437,7 @@ export type Database = {
           user_id: string
           verdict: string
         }
+        ComputedFields: never
         Insert: {
           answer_text?: string | null
           answered_at?: string
@@ -466,6 +482,7 @@ export type Database = {
           skipped_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempt_id: string
           question_id: string
@@ -515,6 +532,7 @@ export type Database = {
           user_id: string
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           correct_option?: number | null
           created_at?: string
@@ -577,6 +595,7 @@ export type Database = {
           question_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempt_id: string
           position: number
@@ -618,6 +637,7 @@ export type Database = {
           user_id: string
           weak_point_count_after: number | null
         }
+        ComputedFields: never
         Insert: {
           course_id: string
           document_id?: string | null
@@ -676,6 +696,7 @@ export type Database = {
           user_id: string
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           document_id: string
@@ -741,6 +762,7 @@ export type Database = {
           user_id: string | null
           verdict: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "question_answers_attempt_fkey"
@@ -794,6 +816,20 @@ export type Database = {
         Args: { p_id: string; p_text: string }
         Returns: Json
       }
+      finish_qa_call: {
+        Args: {
+          p_cache_creation_input_tokens: number
+          p_cache_read_input_tokens: number
+          p_cost_estimate_usd: number
+          p_duration_ms: number
+          p_id: string
+          p_input_tokens: number
+          p_model: string
+          p_outcome: string
+          p_output_tokens: number
+        }
+        Returns: undefined
+      }
       question_edit_detail: { Args: { p_id: string }; Returns: Json }
       quiz_attempt_finish: {
         Args: { p_attempt_id: string; p_user_id: string }
@@ -832,6 +868,14 @@ export type Database = {
         Args: { job_id: string; kind: string; rows: Json }
         Returns: undefined
       }
+      reserve_qa_call: {
+        Args: { p_model: string }
+        Returns: {
+          admitted: boolean
+          created_at: string
+          id: string
+        }[]
+      }
       retry_generation_job: {
         Args: { p_confirm?: boolean; p_job_id: string }
         Returns: undefined
@@ -844,7 +888,10 @@ export type Database = {
         Args: {
           p_already_answered: boolean
           p_already_skipped: boolean
-          p_attempt: Database["public"]["Tables"]["quiz_attempts"]["Row"]
+          p_attempt: Omit<
+            Database["public"]["Tables"]["quiz_attempts"]["Row"],
+            Database["public"]["Tables"]["quiz_attempts"]["ComputedFields"]
+          >
           p_question_id: string
           p_source_pages: number[]
           p_unverified_reason: string

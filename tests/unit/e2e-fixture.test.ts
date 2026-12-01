@@ -11,7 +11,10 @@ import {
 } from "@/lib/ai/schemas";
 import { validateSummaries } from "@/lib/ai/summaries";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { answerFor, apiKeyMatches } from "../e2e/fake-anthropic-server.mjs";
+import { answerFor, apiKeyMatches, qaAnswerFor } from "../e2e/fake-anthropic-server.mjs";
+import { qaAnswerSchema } from "@/lib/ai/schemas";
+import { validateQaAnswer } from "@/lib/ai/qa";
+import { buildDataBlock, buildDocumentBlock } from "@/lib/ai/call";
 import { E2E_DUMMY_ANTHROPIC_KEY } from "../e2e/guards";
 import {
   E2E_CORRECT_OPTION,
@@ -123,6 +126,39 @@ describe("the fake server's answerFor and apiKeyMatches", () => {
     expect(answerFor(null)).toBeNull();
     expect(answerFor({ output_config: { format: { schema: { properties: { a: {}, b: {} } } } } })).toBeNull();
     expect(answerFor({ output_config: { format: { schema: { properties: { toString: {} } } } } })).toBeNull();
+  });
+
+  // Story 6.1 + 6.2 (spec 6): the Document Q&A call, by its real schema.
+  const qaRequest = (question: string, followUp = false) => {
+    const body = request(qaAnswerSchema);
+    body.messages[0].content = [
+      { type: "text", text: buildDocumentBlock([{ page_number: 1, text: "Side en om nøkler." }, { page_number: 2, text: "To." }]) },
+      {
+        type: "text",
+        text: [
+          ...(followUp
+            ? [buildDataBlock({ tag: "earlier_question", text: "Q" }), buildDataBlock({ tag: "earlier_answer", text: "A" })]
+            : []),
+          buildDataBlock({ tag: "student_question", text: question }),
+        ].join("\n\n"),
+      },
+    ];
+    return body;
+  };
+
+  it("the Q&A request: page 1's text from page 1, a valid Answer for the app", () => {
+    const fixed = qaAnswerFor(qaRequest("Hva sier side en?"));
+    expect(fixed).toEqual({ kind: "qa", answer: { found: true, answer: "Side en om nøkler.", source_pages: [1] } });
+    expect(validateQaAnswer(fixed!.answer, 2)).toEqual({ found: true, answer: "Side en om nøkler.", sourcePages: [1] });
+    expect(answerFor(qaRequest("Hva?"))).toBeNull();
+  });
+
+  it("the Q&A request: a follow-up starts with \"Enklere sagt: \"; VM is not in the Document", () => {
+    expect(qaAnswerFor(qaRequest("Forklar enklere.", true))!.answer.answer).toBe("Enklere sagt: Side en om nøkler.");
+    const notFound = qaAnswerFor(qaRequest("Hvem vant VM i 1994?"));
+    expect(notFound!.answer).toEqual({ found: false, answer: "Dokumentet sier ikke noe om dette.", source_pages: [] });
+    expect(validateQaAnswer(notFound!.answer, 2)).toMatchObject({ found: false, sourcePages: [] });
+    expect(qaAnswerFor(request(shortAnswerEvaluationSchema))).toBeNull();
   });
 
   it("only the dummy key passes the x-api-key check", () => {
