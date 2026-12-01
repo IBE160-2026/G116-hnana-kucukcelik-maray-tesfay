@@ -138,8 +138,14 @@ async function answerFirstQuestion(page: Page, documentUrl: string, option: numb
   await expect(page.getByRole("heading", { level: 3, name: verdict, exact: true })).toBeVisible();
 }
 
+/** The fake Anthropic server's call counters (shared across projects in one run). */
+async function readFakeStats(): Promise<Record<string, number>> {
+  return (await (await fetch(`${process.env.FAKE_ANTHROPIC_URL}/__stats`)).json()) as Record<string, number>;
+}
+
 test("register → upload → generate → quiz → Weak Points (Tier 1 core loop)", async ({ page }) => {
   const started = Date.now();
+  const statsBefore = await readFakeStats();
   const timings: Record<string, number> = {};
   const mark = (step: string) => {
     timings[step] = Math.round((Date.now() - started) / 1000);
@@ -213,9 +219,15 @@ test("register → upload → generate → quiz → Weak Points (Tier 1 core loo
   await expect(weakPoints(page)).toHaveCount(0);
   mark("weak point gone");
 
-  // Exactly the four generation calls, one per kind, nothing else, and
-  // every call carried the dummy key (V2).
-  const stats = await (await fetch(`${process.env.FAKE_ANTHROPIC_URL}/__stats`)).json();
+  // Exactly the four generation calls of THIS run, one per kind, nothing
+  // else, and every call carried the dummy key (V2). The fake server's
+  // counters are shared by every project in one Playwright run (Story 5.5:
+  // core-loop can run in chromium, firefox and webkit), so the check is on
+  // the difference from the counters read before this run started.
+  const after = await readFakeStats();
+  const stats = Object.fromEntries(
+    Object.entries(after).map(([kind, count]) => [kind, count - (statsBefore[kind] ?? 0)]),
+  );
   expect(stats).toEqual({ summaries: 1, key_concepts: 1, flashcards: 1, quiz: 1, other: 0, keyMismatch: 0 });
 
   console.log(`timings (s since start): ${JSON.stringify(timings)}`);

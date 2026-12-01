@@ -18,7 +18,7 @@ export function CourseList({ courses }: { courses: Course[] }) {
         >
           <Link
             href={`/courses/${course.id}`}
-            className="break-words font-medium underline-offset-4 hover:underline"
+            className="min-w-0 break-words font-medium underline-offset-4 hover:underline"
           >
             {course.name}
           </Link>

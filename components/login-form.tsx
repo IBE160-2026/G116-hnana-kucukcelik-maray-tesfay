@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import {
   loginErrorMessage,
+  readAuthFields,
   submitLogin,
   type SubmitResult,
 } from "@/components/auth-messages";
@@ -25,8 +26,6 @@ export function LoginForm({
   className,
   ...props
 }: React.ComponentPropsWithoutRef<"div">) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
@@ -36,6 +35,10 @@ export function LoginForm({
   const handleLogin = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting.current) return;
+    // Story 5.5 (H1): the values come from the form itself, not from React
+    // state, so a value set before hydration (iOS AutoFill, a password
+    // manager) is submitted as shown.
+    const { email, password } = readAuthFields(e.currentTarget, ["email", "password"]);
     submitting.current = true;
     setError(null);
     setIsLoading(true);
@@ -68,29 +71,29 @@ export function LoginForm({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleLogin} noValidate>
+          {/* method="post": a submit before hydration must never put the
+              password in the URL (the inputs have names since Story 5.5). */}
+          <form onSubmit={handleLogin} method="post" noValidate>
             <div className="flex flex-col gap-6">
               <div className="grid gap-2">
                 <Label htmlFor="email">E-post</Label>
                 <Input
                   id="email"
+                  name="email"
                   type="email"
                   autoComplete="email"
                   placeholder="navn@eksempel.no"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="password">Passord</Label>
                 <Input
                   id="password"
+                  name="password"
                   type="password"
                   autoComplete="current-password"
                   required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
               {error && (

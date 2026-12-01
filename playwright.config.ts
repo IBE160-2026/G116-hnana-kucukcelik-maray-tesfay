@@ -30,6 +30,14 @@ import {
 //   (V2; the fake server also answers any other x-api-key with 401 and
 //   counts it as keyMismatch). The errors name variables, never values.
 //   No trace and no video (nothing with page content or headers is kept).
+// - Story 5.5 (decision 7): three projects. "chromium" is Edge (channel
+//   "msedge", moved here from the shared `use`); "firefox" and "webkit" are
+//   Playwright's own builds (`npx playwright install firefox webkit`).
+//   tests/e2e/mobile-layout.spec.ts runs in all three. core-loop.spec.ts
+//   signs a user up through the UI, so it runs in chromium only (three
+//   sign-ups per run would trip Supabase Auth's sign-up limit), unless
+//   E2E_CORE_ALL_ENGINES=1 (or true) is set for one run (spec task 8). WebKit is
+//   Safari's engine, not Safari.
 
 loadEnvConfig(process.cwd());
 assertDevSupabase(process.env);
@@ -44,6 +52,10 @@ const DUMMY_ANTHROPIC_KEY = E2E_DUMMY_ANTHROPIC_KEY;
 process.env.ANTHROPIC_API_KEY = DUMMY_ANTHROPIC_KEY;
 process.env.ANTHROPIC_BASE_URL = FAKE_ANTHROPIC_URL;
 process.env.FAKE_ANTHROPIC_URL = FAKE_ANTHROPIC_URL;
+
+/** core-loop.spec.ts only in chromium, unless E2E_CORE_ALL_ENGINES is 1 or true (Story 5.5, decision 7; review E9). */
+const CORE_ALL_ENGINES = /^(1|true)$/i.test(process.env.E2E_CORE_ALL_ENGINES?.trim() ?? "");
+const CHROMIUM_ONLY = CORE_ALL_ENGINES ? [] : ["**/core-loop.spec.ts"];
 
 /** What the app server is started with on top of process.env (Decision 8). */
 const APP_SERVER_ENV = {
@@ -65,12 +77,16 @@ export default defineConfig({
   reporter: "list",
   use: {
     baseURL: APP_URL,
-    channel: "msedge",
     headless: true,
     trace: "off",
     screenshot: "only-on-failure",
     locale: "nb-NO",
   },
+  projects: [
+    { name: "chromium", use: { browserName: "chromium", channel: "msedge" } },
+    { name: "firefox", use: { browserName: "firefox" }, testIgnore: CHROMIUM_ONLY },
+    { name: "webkit", use: { browserName: "webkit" }, testIgnore: CHROMIUM_ONLY },
+  ],
   webServer: [
     {
       command: "node tests/e2e/fake-anthropic-server.mjs",

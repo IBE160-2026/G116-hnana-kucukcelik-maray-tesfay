@@ -18,6 +18,7 @@ import { useRef, useState } from "react";
 import {
   MESSAGE_GENERIC,
   MIN_PASSWORD_LENGTH,
+  readAuthFields,
   submitSignUp,
   type SubmitResult,
 } from "@/components/auth-messages";
@@ -26,9 +27,6 @@ export function SignUpForm({
   className,
   ...props
 }: React.ComponentPropsWithoutRef<"div">) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [repeatPassword, setRepeatPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
@@ -38,6 +36,14 @@ export function SignUpForm({
   const handleSignUp = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting.current) return;
+    // Story 5.5 (H1): the values come from the form itself, not from React
+    // state, so a value set before hydration (iOS AutoFill, a password
+    // manager) is submitted as shown.
+    const { email, password, repeatPassword } = readAuthFields(e.currentTarget, [
+      "email",
+      "password",
+      "repeatPassword",
+    ]);
     submitting.current = true;
     setError(null);
     setIsLoading(true);
@@ -72,18 +78,19 @@ export function SignUpForm({
           <CardDescription>Lag en ny konto med e-post og passord.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSignUp} noValidate>
+          {/* method="post": a submit before hydration must never put the
+              password in the URL (the inputs have names since Story 5.5). */}
+          <form onSubmit={handleSignUp} method="post" noValidate>
             <div className="flex flex-col gap-6">
               <div className="grid gap-2">
                 <Label htmlFor="email">E-post</Label>
                 <Input
                   id="email"
+                  name="email"
                   type="email"
                   autoComplete="email"
                   placeholder="navn@eksempel.no"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
               <div className="grid gap-2">
@@ -95,8 +102,7 @@ export function SignUpForm({
                   required
                   minLength={MIN_PASSWORD_LENGTH}
                   aria-describedby="password-hint"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  name="password"
                 />
                 <p id="password-hint" className="text-sm text-muted-foreground">
                   Minst 8 tegn.
@@ -109,8 +115,7 @@ export function SignUpForm({
                   type="password"
                   autoComplete="new-password"
                   required
-                  value={repeatPassword}
-                  onChange={(e) => setRepeatPassword(e.target.value)}
+                  name="repeatPassword"
                 />
               </div>
               {error && (

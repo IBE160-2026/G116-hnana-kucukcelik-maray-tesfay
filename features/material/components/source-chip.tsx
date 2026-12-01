@@ -16,6 +16,9 @@ import { useSourceView } from "../source-view-context";
 // "Kilde: <dokumentnavn>," in front of the pages (DESIGN.md: "Kilde: Uke 5 –
 // Datamodellering, s. 12"); the material lists never mix Documents and
 // leave it out, so their chip is unchanged. UI text, so lang="nb".
+// Story 5.5 (decision 2): the label carrying the name has min-w-0 and
+// break-words (and the row min-w-0), so a long, unbroken file name wraps
+// instead of running past a 360 px screen.
 
 /** The label in front of the page buttons. */
 function chipLabel(documentName?: string): string {
@@ -38,8 +41,8 @@ export function SourceChip({
   const pages = chipPages(sourcePages);
   if (pages.length === 0) return null;
   return (
-    <div lang="nb" className={cn("flex flex-wrap items-center gap-x-1 text-sm", className)}>
-      <span className="text-muted-foreground">{chipLabel(documentName)}</span>
+    <div lang="nb" className={cn("flex min-w-0 flex-wrap items-center gap-x-1 text-sm", className)}>
+      <span className="min-w-0 break-words text-muted-foreground">{chipLabel(documentName)}</span>
       {pages.map((page) => {
         const { visible, label } = sourceChipText(page);
         return (
@@ -84,7 +87,7 @@ export function ItemSourceChip({
     const pages = chipPages(sourcePages);
     if (pages.length === 0) return null;
     return (
-      <p lang="nb" className={cn("text-sm text-muted-foreground", className)}>
+      <p lang="nb" className={cn("min-w-0 break-words text-sm text-muted-foreground", className)}>
         {chipLabel(documentName)} s. {pages.join(", ")}
       </p>
     );

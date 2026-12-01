@@ -14,6 +14,25 @@ export const MESSAGE_GENERIC = "Noe gikk galt. Prøv igjen.";
 // email address has an account.
 export const MESSAGE_LOGIN_FAILED = "Feil e-post eller passord.";
 
+/**
+ * The named fields' current values, read from the form itself (FormData) at
+ * submit (Story 5.5, H1). The inputs are uncontrolled, so a value set before
+ * hydration (iOS AutoFill, a password manager) is what gets submitted. A
+ * missing or non-text field reads as "", which the validation then rejects.
+ */
+export function readAuthFields<K extends string>(
+  form: HTMLFormElement,
+  names: readonly K[],
+): Record<K, string> {
+  const data = new FormData(form);
+  const values = {} as Record<K, string>;
+  for (const name of names) {
+    const value = data.get(name);
+    values[name] = typeof value === "string" ? value : "";
+  }
+  return values;
+}
+
 /** Returns an error message, or null when the sign-up input is valid. */
 export function validateSignUp(input: {
   email: string;

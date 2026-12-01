@@ -65,8 +65,8 @@ export function DeleteDocumentDialog({
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
+        <AlertDialogHeader className="min-w-0">
+          <AlertDialogTitle className="break-words">
             Slette dokumentet «{document.file_name}»?
           </AlertDialogTitle>
           <AlertDialogDescription>
