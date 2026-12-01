@@ -58,8 +58,8 @@ export function DeleteCourseDialog({ course }: { course: Course }) {
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Slette kurset «{course.name}»?</AlertDialogTitle>
+        <AlertDialogHeader className="min-w-0">
+          <AlertDialogTitle className="break-words">Slette kurset «{course.name}»?</AlertDialogTitle>
           <AlertDialogDescription>
             Kurset blir slettet for godt. Dette kan ikke angres.
           </AlertDialogDescription>

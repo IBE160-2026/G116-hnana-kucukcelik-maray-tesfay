@@ -67,10 +67,10 @@ export function RenameCourseDialog({ course }: { course: Course }) {
       {/* Hide the stock close button (English sr-only label); "Avbryt" and
           Esc still close the dialog. */}
       <DialogContent className="[&>button:last-child]:hidden">
-        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <form onSubmit={submit} className="flex min-w-0 flex-col gap-4" noValidate>
           <DialogHeader>
             <DialogTitle>Endre navn</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="break-words">
               Gi kurset «{course.name}» et nytt navn.
             </DialogDescription>
           </DialogHeader>
