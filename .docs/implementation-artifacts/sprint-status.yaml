@@ -65,12 +65,12 @@ development_status:
   4-2-slette-enkeltelementer: done
   epic-4-retrospective: optional
 
-  epic-5: backlog
+  epic-5: done
   5-1-regenerere-én-type-materiell: done
   5-2-quiz-med-bare-svake-punkter: done
   5-3-quizhistorikk-og-utvikling-i-svake-punkter: done
   5-4-repetisjon-for-et-helt-kurs: done
-  5-5-fungerer-på-mobilbredde: in-progress
+  5-5-fungerer-på-mobilbredde: done
   epic-5-retrospective: optional
 
   epic-6: backlog

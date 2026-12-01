@@ -2,7 +2,7 @@
 spec: spec-5-5-fungerer-pa-mobilbredde
 stories: ["5.5 Fungerer på mobilbredde"]
 epic: 5
-status: frozen
+status: done
 baseline_commit: 'f81aaa1'
 version: v2
 frs: [NFR5]
@@ -196,6 +196,7 @@ Genereringsfremdriftsvisningen (`/documents/[documentId]`) og quiz- og repetisjo
     - Oppgave 8 var selvmotsigende: med `core-loop.spec.ts` begrenset til Chromium gir `--project firefox` ingen kjøring. Bryteren `E2E_CORE_ALL_ENGINES=1` er lagt til (Beslutning 7).
     - Testdataene for genereringsfremdriften må ikke få klienten til å starte generering. Det verifiseres først (oppgave 6).
 - 2026-11-30: v2 godkjent og frosset (menneskelig godkjenning). Del 1–4 (omfang, beslutninger, avvik og akseptansekriterier) ligger i `<frozen-after-approval>`-blokken; `status: frozen`, `baseline_commit: 'f81aaa1'`. Del 5–9 er arbeidsdeler.
+- 2026-12-01: verifisert i prod (iPhone Safari, Android Chrome) og lukket, `status: done`. Android-funnet i kildevisningen ble rettet separat (`e5f8c5b`), se Verifisering.
 
 ## Implementasjonsnotater
 
@@ -351,4 +352,21 @@ Pass 2 (2026-11-30, patchrunde), status per rad:
 
 ## Verifisering
 
-(tom til verifisering)
+- **Automatiske tester og bygg (før commit `848a53d`, 2026-12-01):**
+  - `npx tsc --noEmit` 0; `npm run lint` 0.
+  - `npm test`: 99 filer / 1921 tester grønne. En tidligere kjøring hadde 12 filer med tidsavbrudd mot dev (forbigående); ny kjøring etter pause var grønn uten endringer.
+  - E2E med `E2E_CORE_ALL_ENGINES=1` i chromium, firefox og webkit: 10 grønne, 2 hoppet over med vilje (desktop-passet i `mobile-layout` kjører bare i chromium). `core-loop` grønn i alle tre motorer, med riktig antall kall per kjøring på fake-serveren (delta, H3).
+  - Sjekksummen for den frosne blokken uendret: `6fa22576abd0ee6e8e9df363a583f8b15e07b91f4c5dec7f1bddce71a18c44ad` (ankret `awk '/^<frozen-after-approval/…/^<\/frozen-after-approval>/'`, `tr -d '\r'`).
+  - Secrets-scan av diffen mot `main` og nye filer (mønstre og de faktiske verdiene i `.env.local`/`.env.prod.local`, også utkommenterte linjer): ingen treff på ekte verdier; bare to falske testpassord i en enhetstest. 0 testbrukere igjen på dev.
+- **Utrulling:** merge `2c886df` til `main` (ingen migrasjon), Vercel success 2026-12-01 12:50 UTC. Prod `/auth/login` svarte 200 med viewport-meta `width=device-width, initial-scale=1` (uten `maximum-scale`/`user-scalable`) og skjemaet med `method="post"` og `name="email"` (H1).
+- **Prod, menneskelig verifisering (2026-12-01)** på ekte iPhone (Safari) og ekte Android (Samsung Galaxy A20e, Chrome 138.0.7204.179, Android 10), mot prod:
+  - innlogging, også med AutoFill (H1), registrering og «Nytt kurs» (H3);
+  - opplasting, generering, quiz og repetisjon (kjerneløypen);
+  - pinch-to-zoom virker (beslutning om viewport);
+  - lange kurs- og dokumentnavn bryter linjen uten sideveis scrolling; generell scrolling;
+  - kildevisningen med PDF-siden som fullskjerms ark (react-pdf, NFR5).
+- **Feil funnet på Android under verifiseringen, ikke en regresjon fra 5.5:**
+  - **Symptom:** på Samsung-telefonen ga kildevisningen fra kurssiden «Noe gikk galt. Prøv igjen.» over hele siden (feilgrensen `app/courses/error.tsx`) i stedet for PDF-en. Alt annet i sjekklisten virket. (Første avlesning var i en innebygd nettleser; den avgjørende testen ble gjort i ekte Chrome.)
+  - **Rotårsak:** pdfjs-dist 6.3.289 (Story 2.6, låst av react-pdf 11.0.0) bruker ferske TC39-API-er uten egen sjekk, som Chrome 138 mangler. Workeren kaller `Uint8Array.prototype.toHex` ved hver dokumentlasting, og `PDFPageProxy.render()` kaller `Map.prototype.getOrInsertComputed` synkront; react-pdf fanger ikke det synkrone unntaket. Bekreftet på telefonen med en midlertidig, frittstående render-test (branchen `debug/pdfjs-probe`, slettet).
+  - **Fiks:** egen branch `fix/source-view-pdf-errors`, commit `85bc280`, merget som `e5f8c5b` (Vercel success 2026-12-01 15:16 UTC): beskyttede polyfyller på hovedtråden og i en egen worker-inngang (`features/material/pdfjs-polyfills.ts`, `pdf-worker.ts`), og `PdfErrorBoundary` slik at en feil i PDF-komponenten aldri tar ned siden. Dokumentert som tillegg til Beslutning 2 i spec 2.6 (Implementasjonsnotater).
+  - **Bekreftet fikset** på samme telefon i prod: kildevisningen viser PDF-en både fra dokumentsiden og fra kurssiden (svake punkter).
