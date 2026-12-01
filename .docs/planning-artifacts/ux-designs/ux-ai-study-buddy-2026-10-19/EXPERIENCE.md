@@ -14,7 +14,7 @@ sources:
 
 **Open items:**
 - The Processing Notice text is pending (architecture spine, Deferred).
-- A Q&A Answer that is not in the Document has no source, which conflicts with FR-31. The PRD wording needs adjusting when Q&A is built.
+- ~~A Q&A Answer that is not in the Document has no source, which conflicts with FR-31. The PRD wording needs adjusting when Q&A is built.~~ Resolved 2026-12-01: FR-31 now allows it (spec 6, Decision 6).
 - `[ASSUMPTION]` A quiz cannot be resumed in v1.
 
 ## Foundation
@@ -24,7 +24,7 @@ AI Study Buddy is a responsive web app (PRD §7, NFR-5) built with shadcn/ui on 
 - **Languages.**
   - The UI is in Norwegian Bokmål. UI strings are written directly in components.
   - Set `<html lang="nb">`; the starter ships `lang="en"`.
-  - Study Material, AI feedback, and Answers use the Document's Output Language, and their container gets `lang` from it.
+  - Study Material and AI feedback use the Document's Output Language; Q&A Answers use the Document's detected language (spec 6, Decision 2). Their container gets `lang` from that language.
   - Source text gets `lang` from `documents.detected_language`.
 - **Scope.** This spine is deliberately narrow. It covers the verification states everywhere, the UI voice, and three key screens: upload, quiz, and source view. Courses, the material lists, Review Sessions, Q&A, and Weak Points follow the PRD and the patterns below; they have no screen spec of their own here.
 
@@ -137,7 +137,7 @@ Q&A Answers are grounded before they are shown (AD-12), so they only ever show "
 | Source page loading | Source view | A `Skeleton` the size of a page. |
 | Source page fails to load | Source view | "Vi fikk ikke vist siden.", with "Prøv igjen" and "Vis som tekst". |
 | Q&A Answer loading | Q&A | "Leter i dokumentet …" |
-| Q&A Answer not in the Document | Q&A | The model says so in the Output Language. This Answer has no badge and no source chip. `[OPEN: FR-31 says every Answer has at least one Source Reference — PRD wording to adjust when Q&A is built]` |
+| Q&A Answer not in the Document | Q&A | The model says so briefly (at most 600 characters) in the Document's detected language. This Answer has no badge and no source chip. (FR-31 updated 2026-12-01, spec 6.) |
 | No Weak Points | Course page | "Øv på svake punkter" is disabled, with "Ingen svake punkter akkurat nå. Bra jobba!" (FR-27). |
 | Item checking | Everywhere | The "Sjekkes" badge, which changes to its final badge when the material is refetched. One polite announcement per batch (see Accessibility Floor). |
 | Daily cap reached | Generation, short-answer feedback, Q&A | Shows the server's refusal message inline next to the action. The action stays `aria-disabled` for the rest of the session. In the quiz, only short-answer "Svar" is affected, and "Hopp over" is offered. Multiple choice is not capped. |

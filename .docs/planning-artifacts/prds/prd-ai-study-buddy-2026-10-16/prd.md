@@ -368,7 +368,7 @@ A User can delete any individual Study Material item.
 
 #### FR-30: Ask a question about a Document
 
-A User can ask a free-form question about one Document and get an Answer in the Document's Output Language.
+A User can ask a free-form question about one Document and get an Answer in the Document's detected language (the language its text was detected as on upload; spec 6, Decision 2: the grounding check compares the Answer with that text, and Q&A works before any generation).
 
 **Consequences (testable):**
 - The Answer is based only on the Document's text; the system adds no outside knowledge (§6.3).
@@ -378,11 +378,14 @@ A User can ask a free-form question about one Document and get an Answer in the 
 
 #### FR-31: Sources and grounding for Answers
 
-Every Answer carries at least one Source Reference and passes the same grounding check as Study Material (FR-19).
+Every Answer drawn from the Document carries at least one Source Reference and passes the same grounding check as Study Material (FR-19). An Answer that says the Document does not contain the information has no Source Reference, no verification marker and no grounding check.
 
 **Consequences (testable):**
 - The User can open each referenced Page from the Answer (as in FR-18).
 - An Answer not supported by its referenced Page(s) is shown with the "unverified" marker and a human-readable reason.
+- An Answer that says the information is not in the Document shows neither a marker nor a Source Reference.
+
+*(Wording updated 2026-12-01 with the product owner when Q&A was built, resolving the UX open item; spec 6, Decision 6.)*
 
 #### FR-32: Follow-up questions within a session
 

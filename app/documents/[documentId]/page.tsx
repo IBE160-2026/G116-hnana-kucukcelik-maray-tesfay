@@ -101,6 +101,14 @@ async function DocumentContent({ params }: { params: Params }) {
         <p>Dokumentet er ikke klart ennå.</p>
       ) : (
         <>
+          {/* Spec 6, Decision 4: Q&A works for every ready Document, with or
+              without Study Material, so the link is outside that nav. */}
+          <Link
+            href={`/documents/${document.id}/spor-dokumentet`}
+            className="self-start text-sm font-medium underline underline-offset-4"
+          >
+            Spør dokumentet
+          </Link>
           {job && (
             <JobProgress
               key={job.id}

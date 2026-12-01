@@ -148,12 +148,15 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
     - Outputs that become data use structured output (`output_config.format`). The zod schemas for these outputs are defined once, in `lib/ai/schemas.ts`.
     - After parsing, code checks the things a schema cannot enforce, such as `source_pages` being within the page range and options counts.
     - Output that fails validation fails the call. It is never partially saved.
-  - **Grounding.** Grounding is one pure function, `groundItems(items, pages) → {status, reason}[]`, in `lib/ai/grounding.ts`, with no database access. The generation grounding step and Q&A both call it.
-  - **Call log.** Every call writes one content-free row to `ai_calls`: `user_id`, `kind` (`generation` | `feedback` | `qa`), `job_id?`, `model`, input/output tokens, estimated cost and duration. This table is the NFR-8 log and the source for caps and the per-job flagged share (FR-19).
+  - **Grounding.** Grounding is one pure function, `groundItems(items, pages, language) → {id, status, reason}[]`, in `lib/ai/grounding.ts`, with no database access. The generation grounding step and Q&A both call it.
+  - **Call log.** Every call writes one content-free row to `ai_calls`: `user_id`, `kind` (`generation` | `feedback` | `qa`), `job_id?`, `model`, input/output tokens, prompt-cache write/read tokens, estimated cost and duration. This table is the NFR-8 log and the source for caps and the per-job flagged share (FR-19).
+    - Generation and feedback write the row with the privileged client (`ctx.db`, AD-3).
+    - Q&A writes it with the user session, only through two `security definer` functions bound to `auth.uid()`: `reserve_qa_call` and `finish_qa_call` (spec 6, Decision 3). `authenticated` still has only `select` on the table.
   - **Caps.**
     - Caps count days in Europe/Oslo time.
     - 20 jobs per day, checked once in `startGeneration`. A retry reuses its job and does not count again.
-    - 50 Q&A calls per day and 200 feedback calls per day, both counted from `ai_calls` before the call.
+    - 50 Q&A calls per day and 200 feedback calls per day, both counted from `ai_calls` rows of their kind before the Claude call (every attempt counts).
+    - The Q&A cap is enforced inside `reserve_qa_call`: under a per-user transaction lock it counts today's `qa` rows and either inserts the reservation or refuses without writing a row (spec 6, Decision 9). The feedback cap is enforced by the `admit` rank check in `features/quiz`.
 
 ### AD-8 — Source pages and grounding verdicts on every item and Answer [ADOPTED]
 
@@ -170,7 +173,7 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
   - **How results are shown.**
     - `pending` items are shown with a neutral "sjekkes" marker.
     - Unverified items are always shown with the marker and the reason. They are never hidden or deleted automatically.
-  - **Q&A Answers.** Answers carry the same fields in memory and pass `groundItems()` before they are shown.
+  - **Q&A Answers.** Answers carry the same fields in memory and pass `groundItems()` before they are shown. This is descriptive, not a database rule: Answers are never stored (AD-12), and an Answer saying the Document does not contain the information has empty `source_pages`, no verdict and no grounding (spec 6, Decisions 6 and 7).
 
 ### AD-9 — Quiz answers, attempts and derived Weak Points [ADOPTED]
 
@@ -226,11 +229,12 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
 - **Rule:**
   - **Scope.** A Q&A Session covers exactly one Document with status `ready`.
   - **No storage.** The conversation exists only in client state and is sent with each question. There are no Q&A tables; only `ai_calls` rows are written.
+  - **Session scope.** The session lives in a client store keyed by `documentId` (`features/qa/session-store.ts`). It survives navigation between pages of the same Document and is emptied when the path leaves `/documents/{id}` or on reload (spec 6, Decision 5; route keying and Activity alone keep a left Document's state).
   - **Prompt.** Each question goes through `lib/ai`. The prompt contains the full page-tagged text from `document_pages` (marked for prompt caching), the session history and the question.
   - **No retrieval layer.** There is no vector store, embedding or chunk retrieval.
   - **Answers.**
     - The model answers only from the Document, cites `source_pages`, and says plainly when the answer is not there.
-    - The Answer passes `groundItems()` before it is shown, in the Document's `output_language`.
+    - The Answer passes `groundItems()` before it is shown. It is written in the Document's `detected_language`, which is also the grounding language (spec 6, Decision 2).
 
 ### AD-13 — Environments, region and schema changes [ADOPTED]
 

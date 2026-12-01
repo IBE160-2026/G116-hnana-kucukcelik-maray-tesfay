@@ -245,7 +245,7 @@ Så avvises det; authenticated kan fortsatt bare lese egne ai_calls-rader direkt
 - **`AiCallKind`** blir `"generation" | "feedback" | "qa"` (Beslutning 10).
 - **`DataBlockTag`** får `student_question`, `earlier_question` og `earlier_answer`, og regexen i `escapeFraming` får de tre navnene (Beslutning 12).
 - **`StructuredCall`** får det valgfrie feltet `cacheDocument?: boolean` (5.3).
-- **`AiUsage`** får `cacheCreationInputTokens` og `cacheReadInputTokens`. `streamCall` leser dem fra `usage.cache_creation_input_tokens` og `usage.cache_read_input_tokens` (0 når de mangler). `estimateCostUsd(model, usage)` regner dem med (Beslutning 11).
+- **`AiUsage`** får `cacheCreationInputTokens` og `cacheReadInputTokens`. `streamCall` leser dem fra `usage.cache_creation_input_tokens` og `usage.cache_read_input_tokens` (0 når de mangler). `estimateCostUsd` regner dem med (Beslutning 11). Feltene settes bare på kall med `cacheDocument` (se Implementasjonsnotater): generering og tilbakemelding får samme usage-objekt som før.
 - **Grensesnitt for logging av kall:**
   ```ts
   type CallLog = {
@@ -260,7 +260,7 @@ Så avvises det; authenticated kan fortsatt bare lese egne ai_calls-rader direkt
     - ellers kjøres kallet, og `finish` kalles med sluttverdiene.
 
     `admit`, `releaseCall` og det direkte `ctx.db`-oppsettet brukes ikke på denne veien.
-  - **Med `db`:** som i dag (generering og tilbakemelding, admin-klienten), uendret oppførsel. `recordCall` skriver også de to nye kolonnene.
+  - **Med `db`:** som i dag (generering og tilbakemelding, admin-klienten), uendret oppførsel. `recordCall` skriver ikke de to nye kolonnene; de får 0 fra databasens standardverdi, som er riktig, siden disse kallene aldri bruker hurtigbufring (avvik notert i Implementasjonsnotater).
 - **Ny fil `features/qa/call-log.ts`** lager en `CallLog` fra brukersesjonsklienten: `rpc("reserve_qa_call")` og `rpc("finish_qa_call")`.
 
 **5.3 Prompt caching (Beslutning 11).**
@@ -468,9 +468,113 @@ Typene regenereres etterpå (AD-14).
 
   Tatt med som reviewer-risiko B.
 
+### Implementasjon (2026-12-01/02, oppgave 1–9)
+
+- **Avvik fra 5.2 (tokenfeltene for hurtigbufferen):** 5.2 sa at `recordCall` også skriver `cache_creation_input_tokens` og `cache_read_input_tokens`. I stedet er feltene i `AiUsage` valgfrie og settes bare på kall med `cacheDocument` (Q&A). Raden for generering og tilbakemelding skrives derfor nøyaktig som før, og de to kolonnene får 0 fra databasens standardverdi. Begrunnelse: den eksisterende `ai_calls`-raden og usage-objektet for generering og tilbakemelding forblir byte-like, og de eksisterende testene som sammenligner dem, er urørt. Q&A skriver kolonnene gjennom `finish_qa_call`. (Avvikslisten i del 3 ligger i den frosne blokken, så avviket føres her og i review-loggen.)
+- **`AiCallContext` er en union:** enten `{ db, admit? }` (generering og tilbakemelding, admin-klienten) eller `{ callLog }` (Q&A). `reserveCall`, `releaseCall` og `recordCall` tar bare `db`-varianten og bruker fortsatt nøyaktig `ctx.db.from("ai_calls")`, så kildeskanningen V4 fra Story 3.3 (`tests/unit/ai-feedback.test.ts`) holder uendret. Dispatcheren `logCall` sender Q&A-kall til `callLog.finish`. Uten reservasjon, for eksempel ved konfigurasjonsfeil før reservasjonen, logges ingen Q&A-rad, fordi intet kall ble gjort.
+- **`reserve_qa_call` skriver aldri en rad for en avvist reservasjon.** Den teller først under låsen og setter bare inn når rangen er 50 eller lavere, i stedet for å sette inn og slette. `finish_qa_call` regner raden som plassholder når `outcome = 'error'` og alle tall er 0.
+- **`maxTokens` for Q&A er 6 000**, med plass til et svar på 4 000 tegn pluss tenking på lav innsats.
+- **Prisene for hurtigbufferen er bekreftet** mot platform.claude.com/docs/en/about-claude/pricing (2026-12-01):
+  - Haiku 5.5: $0,125 for skriving og $0,01 for lesing. Over 100 000 tokens i prompten $0,625 og $0,05, og terskelen teller også tokens som leses fra og skrives til hurtigbufferen.
+  - Sonnet 5.5: $2,50 for skriving og $0,10 for lesing.
+  - Minstelengden for hurtigbufring er 512 tokens for begge modellene, ifølge prompt-caching-siden.
+- **Den falske Anthropic-serveren** svarer på Q&A-skjemaet. Sidetekst fra side 1 gir et verifisert svar, et oppfølgingsspørsmål gir «Enklere sagt: …», og et spørsmål som nevner VM gir «ikke funnet». Kallene telles som `qa`. `core-loop` forventer nå `qa: 0`.
+- **`mobile-layout`** besøker også Q&A-ruten (16 ruter). WebKit rapporterte avbrutte RSC-prefetcher av `/courses` som ufangede feil («Fetch API cannot load …localhost…?_rsc=… due to access control checks»), og vakten fra pdf-fiksen ignorerer nå akkurat dette mønsteret. Playwright deler meldingen ved første kolon, så mønsteret tåler «http: //». Strukturtestene: rutetallet er endret fra 15 til 16, og `qa.spec.ts` er lagt til i listen over spec-filer.
+- **Typene er regenerert** med `--schema public`. Uten flagget tok CLI-en med `graphql_public`. `ComputedFields` og `Omit<…>` er generatorendringer på serversiden.
+- **Måling mot ekte Claude (oppgave 9, 2026-12-02, dev-nøkkelen, `claude-haiku-5-5`):**
+  - Oppsett: syntetiske norske forelesningsdokumenter på omtrent 2 000 tegn per side. Spørsmålet gjaldt et faktum på side 17, etterfulgt av «Forklar det enklere.» med historikk. Kalt gjennom den ekte `askDocument` i `lib/ai`, med en `CallLog` som bare samlet tallene, så ingen databaseskriving.
+  - Resultat: alle fire svarene ble funnet med kilde side 17.
+
+  | Dokument | Kall | Ventetid | input | output | skrevet til hurtigbuffer | lest fra hurtigbuffer | Kostnad (USD) |
+  |---|---|---|---|---|---|---|---|
+  | 30 sider | første (skriver) | 2,03 s | 41 | 99 | 18 799 | 0 | 0,002403 |
+  | 30 sider | oppfølging (leser) | 1,65 s | 159 | 108 | 0 | 18 799 | 0,000258 |
+  | 150 sider | første (skriver) | 1,77 s | 41 | 99 | 90 471 | 0 | 0,011362 |
+  | 150 sider | oppfølging (leser) | 1,69 s | 159 | 103 | 0 | 90 471 | 0,000972 |
+
+  - Konklusjon: alle kallene lå godt under målet på 15 s (A2). Hurtigbufferen ble skrevet ved første spørsmål og lest ved oppfølgingen; oppfølgingen kostet 11 % av første kall for 30 sider og 9 % for 150 sider.
+  - Det syntetiske dokumentet på 150 sider ga 90 512 tokens i prompten, altså under terskelen på 100 000 for Haiku. Et tettere ekte dokument på 150 sider kan gå over, og da gjelder den høyere prisen for hele forespørselen.
+  - Den første kjøringen ble gjentatt etter at TTL-en på 5 minutter hadde gått ut, slik at første kall faktisk skrev til hurtigbufferen.
+
+### Review-patch (2026-12-02)
+
+- **H1 — en bevisst innsnevring av Beslutning 6, ikke en reversering av den.** Et svar som ikke er funnet, vises fortsatt uten merke og kildechip, slik Beslutning 6 sier. Men siden det aldri grounding-sjekkes, får det nå høyst `QA_NOT_FOUND_MAX = 600` tegn. Et lengre svar avvises som `invalid_output` i `validateQaAnswer`, samme sted som lengde- og sidekontrollen, og prompten ber om høyst 600 tegn. Valget av 600 tegn: nok til «Dokumentet handler om X, ikke Y» med litt kontekst, men for lite til et utfyllende svar fra kunnskap utenfor dokumentet.
+- **H2 og H3** er godtatt og ført inn i `deferred-work.md`. H2 gjelder egen telemetri gjennom `finish_qa_call`, sammen med B5. H3 er den felles nb/en-begrensningen.
+
 ## Review Triage Log
 
-(tom til review)
+Pass 1 (2026-12-02). B = blind hunter (diff only), E = edge-case hunter, V = verification gap. All three reviewers ran read-only on the same diff (uncommitted changes against `2fed730`, new files included, generated types excluded). Verdicts on the named risks:
+- **(A) cap bypass or writing others' rows: holds** in all three. The cap is enforced in SQL under the per-user lock, a refused reservation writes no row, functions are bound to `auth.uid()` with no `p_user_id`, and table grants are unchanged.
+- **(B) prompt injection: holds for tag breakout**, with a residual in the not-found branch (B3/E8).
+- **(C) prompt caching changing generation/feedback requests: holds** in all three.
+- **(D) session leaking between Documents: holds for the conversation.** Component-local `draft` and `announcement` survive a reset of the same Document under Activity (B4/E6/V1), and S3 lacks an end-to-end test (V2).
+
+No high-severity finding. Rows marked "human decision" need a choice before the patch round; nothing is patched yet.
+
+| ID | Finding | Severity | Evidence | Route |
+|---|---|---|---|---|
+| B4/E6/V1 | `draft` and the aria-live `announcement` are local state: under Activity they survive a session reset of the same Document (S5, back/forward), so the "new, empty" session shows the old typed question and the hidden live region keeps the last Answer | medium | `qa-session.tsx` reset effect clears only `pending`/`slow`/`error`; `qa.spec.ts` S5 checks only the list | patch (clear both on a real session change; S5/S3 assert empty textarea and live region after typing a draft) |
+| E1/B7 | Showing the Q&A page again within the same Document (S1) re-runs the `[sessionId]` effect under Activity and clears `pending` while the request is still running: "Spør" works again, a second question can go without the pending turn in its history, the first reply clears the second's busy state, and an inline cap error is wiped; a remount loses `pending` likewise | medium | Activity destroys and re-creates effects on hide/show; `pending` is local `useState` | patch (keep the in-flight `{sessionId}` in the session store; reset local state only when `sessionId` really changed, tracked with a ref) |
+| E2/V10 | At the cap only "Spør" is `aria-disabled`; the Textarea stays editable without `aria-disabled`, but the frozen AC says "inndatafeltet forblir aria-disabled resten av økten" | low-medium | `qa-session.tsx` Button vs Textarea; 5.5 says "knappen", the frozen AC wins | patch (Textarea `aria-disabled` and `readOnly` while capped; test) |
+| E3 | On a timeout or an error after `message_start`, the failure path logs only input/output tokens, so a cached Q&A call's cache-write tokens are 0 in `ai_calls` and the cost (and the Haiku >100K tier) is under-reported, which is exactly the most expensive case | medium | `SpentTokens` and `spent()` in `lib/ai/call.ts`; `usageOf(spent.input, spent.output)` | patch (carry the cache fields in `SpentTokens` and into `usageOf` on failure; unit test) |
+| E4 | An Answer containing a lone surrogate or U+0000 (valid JSON) is shown and stored, then every later question fails the server's history validation with `MESSAGE_GENERIC` | low | `validateQaAnswer` does no sanitising; `ask-action.ts` rejects ill-formed history | patch (reject such an Answer as `invalid_output` in `validateQaAnswer`; test) |
+| E5 | A hand-typed upper-case Document UUID: `QaSessionReset` compares the path case-sensitively with the lower-case `document.id`, resets the store right after the page opened it, and "Spør" then returns silently forever | low | `isWithinDocument` is an exact string compare; `submit` returns silently on a mismatch | patch (compare case-insensitively; never return silently, re-open the session) |
+| B6/E9a | The page derives `lang` with `detected_language === "en"`, the server with `groundingLanguageOf` (trim/lower-case) | low | `spor-dokumentet/page.tsx` | patch (use `groundingLanguageOf`) |
+| E9b-d | `AbortSignal.timeout` starts before the reserve RPC; focus moves to the Textarea under an open mobile Sheet; Ctrl+Enter ignores `isComposing` (IME) | low | `lib/ai/qa.ts`, `qa-session.tsx` | patch (IME guard) / defer (signal timing, focus under the Sheet) |
+| V2 | S3 (A → B → A) has no end-to-end test, though task 7 asks for it; jsdom goes A → B only | medium | `qa.spec.ts` covers S1, S5, S7 | patch (E2E: ask on A, go through B's Q&A, back to A: empty list, textarea and live region; jsdom A → B → A). The UI has no direct A → B link, so the E2E path goes through the Course page, which also resets |
+| V3 | Nothing proves that the Answer and grounding use `detected_language` (test Documents are `nb` with `output_language` null, so `output_language` or a hard-coded "nb" would pass) | medium | `ask-action.ts`; `qa-calls.test.ts` | patch (an `en` Document with `output_language: "nb"`: the system prompt says English and the grounding uses `en`) |
+| V4 | The server-side input limits (11 pairs, 1001-char question, 4001-char earlier answer, whitespace, U+0000, lone surrogate) are untested; deleting `.max(10)` passes | medium | `ask-action.ts` zod schema | patch (action unit tests: `MESSAGE_GENERIC`, no client, no reserve, no Claude call) |
+| V5 | The content-logging guard's pattern misses e.g. `{ history }`, `{ answer }`, `result.rows.answer`, `{ ...input.data }`, `{ pages }`, `error.message` | low-medium | `qa-structure.test.ts` | patch (widen the pattern) |
+| V6 | No test that the cap flag is cleared with the session | low | `qa-session.test.tsx` | patch |
+| V8 | An identical consecutive Answer is not announced (same text, no DOM change); the live region is untested | low | `qa-session.tsx` | patch (clear, then set, or key by turn; DOM test) |
+| V9 | Untested branches: the 10 s hint, timeout/busy messages, notice refusal, a non-ready own Document, the abort signal being passed | low | `ask-action.ts`, `qa-session.tsx` | patch (action unit tests; fake-timer DOM test) |
+| V11 | `finish_qa_call`'s `kind = 'qa'` condition is untested (without it a user could finish their own transient feedback placeholder) | low | migration; `qa-calls.test.ts` | patch (admin-inserted own `feedback` placeholder → P0002) |
+| V12/B9 | `expect(DAILY_QA_CAP).toBe(50)` alone is a tautology; the parallel test is probabilistic | low | `qa-calls.test.ts` | reject-as-intended (the real links are the migration-regex test and the 50/51 behaviour); raise the parallelism to 20 as a cheap patch |
+| V14 | EXPERIENCE.md still says Answers use the "Output Language" (two places), and AD-7's "Caps" line keeps "both counted from ai_calls before the call" next to the new reserve_qa_call line | low | `EXPERIENCE.md`, `ARCHITECTURE-SPINE.md` | patch (docs). Verifisering is filled at closing |
+| Known 1 | Cache token fields only on `cacheDocument` calls (5.2 said `recordCall` writes them too) | — | Implementasjonsnotater | accepted by V; patch 5.2's text to match (section 5 is outside the frozen block) |
+| Known 2/B8 | The WebKit `_rsc` prefetch filter in `mobile-layout`; `qa.spec.ts` (firefox/webkit) has none and may flake the same way | low | `mobile-layout.spec.ts` | patch (same narrow filter in `qa.spec.ts`) |
+| E7 | A found Answer with no significant tokens ("Ja.", "42") is "Verifisert" without a check (the existing grounding rule) | low | `grounding.ts` | reject-as-intended (the Story 2.5 rule, unchanged) |
+| V13 | The admin-import guard sees direct imports only, not a barrel that pulls one in | low | `qa-structure.test.ts` | defer |
+| V7 | The day start is not tested around DST (correct by inspection; today's boundary is tested) | low | migration | defer (would need the expression factored into a SQL helper, i.e. a migration change) |
+| B5 | A reservation whose finish never runs (session expiry, killed function) stays a placeholder: counted, but its cost is lost | low | `call-log.ts`, `call.ts` | defer (sweep or flag stale placeholders) |
+| H1: B3/E8 | A not-found Answer is never grounded or checked: a question can make the model return `found:false` with up to 4 000 characters of outside knowledge, shown with no badge (only to the asking user) | low-medium | `ask-action.ts`, Decision 6 | human decision |
+| H2: B1 | A user can call `finish_qa_call` directly for their own in-flight reservation (seen via `select` on `ai_calls`) with any token counts, so the server's real finish then fails with P0002 and the true cost is lost. It does not bypass any cap | medium | migration; spec §8 accepted own-telemetry writes | human decision |
+| H3: B2 | A Document in neither nb nor en (for example German, which `detectLanguage` classifies as nb) gets a Norwegian Answer grounded with Norwegian stopwords against German text, so it is almost always "Ikke verifisert" | medium | `grounding.ts`, `language.ts` (only nb/en exist) | human decision |
+Pass 2 (2026-12-02): every row routed to patch in pass 1 is done, and the human's decisions are applied.
+- **Human decisions:**
+  - H1 (b): a not-found Answer is limited to `QA_NOT_FOUND_MAX = 600` characters in `validateQaAnswer` (`invalid_output` above it) and in the prompt. This is a deliberate narrowing of Decision 6, noted in Implementasjonsnotater.
+  - H2 and H3: accepted and written to `deferred-work.md` (H2 together with B5).
+- **Code:**
+  - B4/E6/V1: the draft is cleared on a real session change, tracked with a ref so an Activity re-run does not count. The announcement lives in the store and is reset with it.
+  - E1/B7: `pending`, `error` and `announcement` moved into `features/qa/session-store.ts`, with `beginQaRequest`, `answerQaRequest` and `failQaRequest`. A remount or show while waiting keeps "Leter i dokumentet …" and a disabled "Spør", and a second request is refused.
+  - E2/V10: the Textarea is `aria-disabled` and `readOnly` at the cap.
+  - E3: `SpentTokens` carries the cache tokens into the failure path's usage and cost.
+  - E4: `validateQaAnswer` rejects U+0000 and lone surrogates.
+  - E5: document ids are compared in lower case, and `submit` re-opens a lost session instead of returning silently.
+  - B6: the page's `lang` comes from `groundingLanguageOf`.
+  - E9d: Ctrl+Enter does nothing while an IME is composing.
+- **Tests:**
+  - V2: an end-to-end S3 in `qa.spec.ts` (A → B → A through the Course page: empty list, textarea and live region; the S5 check now types a draft first), plus A → B → A in jsdom.
+  - V3: an `en` Document with `output_language: "nb"` in the isolation test (English prompt and English unverified reason), plus the action unit test.
+  - V4 and V9: the new `tests/unit/qa-ask-action.test.ts` covers the input limits, the notice refusal, a non-ready Document, timeout, busy, invalid output, refusal and the cap.
+  - V5: the logging guard's pattern is wider.
+  - V6: the cap flag is cleared with the session.
+  - V8: an equal Answer gets a new live-region node.
+  - V9: the 10 s hint (fake timers) and the abort signal being passed.
+  - V11: `finish_qa_call` on the caller's own `feedback` placeholder gives P0002.
+  - V12: 20 parallel reservations, of which exactly 5 are admitted.
+  - E2, E4, E5, E9d and H1 each have a test of their own.
+- **Docs and tests:**
+  - V14: EXPERIENCE.md now says Answers use the detected language (and a short not-found message), and AD-7's cap line says "rows of their kind … every attempt counts".
+  - Known 1: spec 5.2's text is amended to match.
+  - Known 2/B8: the same narrow WebKit `_rsc` filter is now in `qa.spec.ts`.
+- **Mistake caught on the way:** a scripted edit wrote a literal NUL byte into `lib/ai/qa.ts`. It was replaced with the `\u0000` escape, and every changed file was scanned for NUL afterwards.
+- **Verification after the patch round:**
+  - `tsc` clean, `npm run lint` clean;
+  - `npm test`: 107 files and 2032 tests green;
+  - E2E (chromium, firefox, webkit): 11 passed, 2 skipped by design (the desktop pass runs in chromium only);
+  - 0 test users left on dev; the frozen checksum is unchanged (`89219956…`).
+
 
 ## Verifisering
 

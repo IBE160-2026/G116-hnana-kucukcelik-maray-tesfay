@@ -136,3 +136,30 @@ export const shortAnswerEvaluationSchema = z.object({
 });
 
 export type ShortAnswerEvaluation = z.infer<typeof shortAnswerEvaluationSchema>;
+
+// Document Q&A (Story 6.1 + 6.2, spec 6) -------------------------------------
+
+/** Length limits (characters) of a Q&A question and Answer (Standardvalg 7.2). */
+export const QA_QUESTION_MAX = 1000;
+export const QA_ANSWER_MAX = 4000;
+/**
+ * The longest not-found Answer (review H1, 2026-12-02): it is shown without
+ * a badge or grounding (Decision 6), so it is kept to a short statement that
+ * the Document does not cover the question; a longer one fails the call.
+ */
+export const QA_NOT_FOUND_MAX = 600;
+/** Earlier (question, Answer) pairs sent with a question (Standardvalg 7.3). */
+export const QA_HISTORY_MAX_TURNS = 10;
+
+/**
+ * One Answer (spec 6, 5.1): found false means the Document does not contain
+ * the answer, and then source_pages must be empty (checked again after
+ * parsing in lib/ai/qa.ts, together with the page range).
+ */
+export const qaAnswerSchema = z.object({
+  found: z.boolean(),
+  answer: z.string().trim().min(1).max(QA_ANSWER_MAX),
+  source_pages: z.array(z.number().int()),
+});
+
+export type QaAnswerOutput = z.infer<typeof qaAnswerSchema>;

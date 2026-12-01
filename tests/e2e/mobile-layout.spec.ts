@@ -160,6 +160,8 @@ function appRoutes(s: MobileSeed): Route[] {
     material("/documents/[documentId]/nokkelbegreper", "nokkelbegreper", "Nøkkelbegreper"),
     material("/documents/[documentId]/flashcards", "flashcards", "Flashcards"),
     material("/documents/[documentId]/sporsmal", "sporsmal", "Spørsmål"),
+    // Story 6.1 + 6.2 (spec 6, Decision 4): the Q&A page, same frame.
+    material("/documents/[documentId]/spor-dokumentet", "spor-dokumentet", "Spør dokumentet"),
     {
       pattern: "/documents/[documentId]/repetisjon",
       path: `${doc}/repetisjon`,
@@ -297,7 +299,17 @@ test("every app page fits 360 and 768 px and allows zoom; dialogs, sheets and fe
   const s = seed!;
   // Uncaught errors (checked at the source view, fix 2026-12-01).
   const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(`${error.name}: ${error.message}`));
+  page.on("pageerror", (error) => {
+    // WebKit reports a same-origin RSC prefetch that is cancelled by the next
+    // navigation as "Fetch API cannot load …?_rsc=… due to access control
+    // checks" (seen once the Q&A route added a navigation, Story 6.1 + 6.2).
+    // Not an app error; anything else still fails the check.
+    // Playwright splits that message at its first colon, so name + message
+    // read "…load http: //localhost…".
+    const text = `${error.name}: ${error.message}`;
+    if (/Fetch API cannot load https?: ?\/*localhost:\d+\/\S*[?&]_rsc=\S+ due to access control checks/.test(text)) return;
+    pageErrors.push(text);
+  });
   await logIn(page, s);
   const routes = appRoutes(s);
   for (const route of routes) await checkRoute(page, route, VIEWPORT.width);

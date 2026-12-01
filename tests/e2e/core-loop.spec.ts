@@ -228,7 +228,7 @@ test("register → upload → generate → quiz → Weak Points (Tier 1 core loo
   const stats = Object.fromEntries(
     Object.entries(after).map(([kind, count]) => [kind, count - (statsBefore[kind] ?? 0)]),
   );
-  expect(stats).toEqual({ summaries: 1, key_concepts: 1, flashcards: 1, quiz: 1, other: 0, keyMismatch: 0 });
+  expect(stats).toEqual({ summaries: 1, key_concepts: 1, flashcards: 1, quiz: 1, qa: 0, other: 0, keyMismatch: 0 });
 
   console.log(`timings (s since start): ${JSON.stringify(timings)}`);
   console.log(`fake server stats: ${JSON.stringify(stats)}`);

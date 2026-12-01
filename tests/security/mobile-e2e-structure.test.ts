@@ -54,10 +54,11 @@ describe("Story 5.5: the mobile-layout test", () => {
   const spec = read("tests/e2e/mobile-layout.spec.ts");
   const seed = read("tests/e2e/mobile-seed.ts");
 
-  it("the app has 15 routes, and the test visits each one (review V6)", () => {
+  it("the app has 16 routes, and the test visits each one (review V6)", () => {
     const routes = appRoutePatterns();
-    expect(routes).toHaveLength(15);
-    // Each route entry: `pattern: "…"`, or `material("…", …)` for the four lists.
+    // Story 6.1 + 6.2 added /documents/[documentId]/spor-dokumentet (15 → 16).
+    expect(routes).toHaveLength(16);
+    // Each route entry: `pattern: "…"`, or `material("…", …)` for the four lists and Q&A.
     const visited = new Set([...spec.matchAll(/(?:pattern: |material\()"([^"]+)"/g)].map((m) => m[1]));
     expect(routes.filter((route) => !visited.has(route))).toEqual([]);
     expect([...visited].filter((route) => !routes.includes(route))).toEqual([]);
