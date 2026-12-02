@@ -144,3 +144,9 @@
 - source_spec: `.docs/implementation-artifacts/spec-7-2-bedre-tilgjengelighet.md`
   summary: Small CSS follow-ups from the Story 7.2 review (deferred). B7: the dark `--muted-foreground` value (63.9 %) appears both in the `.dark` token and in `.dark .muted-surface` (`app/globals.css`), so a future change to the token must change both; `tests/security/a11y-structure.test.ts` pins both. E8: a link that wraps over several lines gets the `ring-1` box-shadow per line box (cosmetic).
   evidence: deferred in the spec 7.2 Review Triage Log (2026-12-02).
+- source_spec: `.docs/implementation-artifacts/spec-7-2-bedre-tilgjengelighet.md`
+  summary: The guard in `tests/security/a11y-structure.test.ts` against `text-muted-foreground` on `bg-muted` does not cover red text (`text-destructive-text`) on a grey/muted surface. In dark mode `--destructive-text` (60 %) on `--muted` (14.9 %) is only 3.98:1, below WCAG 1.4.3's 4.5:1 (computed in the Story 7.2 Pass 3 check). None of today's 22 uses sits on such a surface (the error messages in the upload area, Q&A and quiz are siblings of the muted elements, not children). Possible future fix: extend the guard to `text-destructive-text` on `bg-muted`, or a `.muted-surface` override for `--destructive-text` in dark mode.
+  evidence: noted by the human 2026-12-02 after Story 7.2 Decision 8; no current occurrence.
+- source_spec: `.docs/implementation-artifacts/spec-7-2-bedre-tilgjengelighet.md`
+  summary: The red status Badge (`Badge variant="destructive"`, "Noe gikk galt" / "Kan ikke leses") drops to 4.00:1 on hover in light mode (`hover:bg-destructive/80` over white, with `--destructive` at 46 % after Story 7.2 Decision 8); the default state is 5.00:1. The badge is not clickable and hover is a transient state. No code changed. Possible future fix: drop the hover style from the non-interactive destructive badge.
+  evidence: noted by the human 2026-12-02 after Story 7.2 Pass 3; low.
