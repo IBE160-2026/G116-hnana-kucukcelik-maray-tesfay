@@ -107,7 +107,7 @@ export function DeleteItemButton({ kind, id }: { kind: MaterialItemKind; id: str
           <AlertDialogDescription>{MATERIAL_EDIT_TEXT.deleteDescription}</AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-destructive-text">
             {error}
           </p>
         )}

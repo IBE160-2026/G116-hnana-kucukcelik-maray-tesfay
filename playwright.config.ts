@@ -55,7 +55,9 @@ process.env.FAKE_ANTHROPIC_URL = FAKE_ANTHROPIC_URL;
 
 /** core-loop.spec.ts only in chromium, unless E2E_CORE_ALL_ENGINES is 1 or true (Story 5.5, decision 7; review E9). */
 const CORE_ALL_ENGINES = /^(1|true)$/i.test(process.env.E2E_CORE_ALL_ENGINES?.trim() ?? "");
-const CHROMIUM_ONLY = CORE_ALL_ENGINES ? [] : ["**/core-loop.spec.ts"];
+/** The axe scan only in chromium, always (Story 7.2, Decision 4). */
+const A11Y_CHROMIUM_ONLY = ["**/a11y.spec.ts"];
+const CHROMIUM_ONLY = [...(CORE_ALL_ENGINES ? [] : ["**/core-loop.spec.ts"]), ...A11Y_CHROMIUM_ONLY];
 
 /** What the app server is started with on top of process.env (Decision 8). */
 const APP_SERVER_ENV = {

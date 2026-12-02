@@ -87,7 +87,7 @@ export function RenameCourseDialog({ course }: { course: Course }) {
               readOnly={isLoading}
             />
             {error && (
-              <p id={errorId} role="alert" className="text-sm text-destructive">
+              <p id={errorId} role="alert" className="text-sm text-destructive-text">
                 {error}
               </p>
             )}

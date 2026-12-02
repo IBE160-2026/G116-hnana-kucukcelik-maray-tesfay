@@ -214,7 +214,7 @@ export function UploadArea({
         id={errorsId}
         aria-live="polite"
         // Stays rendered while empty, so later errors are announced.
-        className="flex flex-col gap-1 text-sm text-destructive"
+        className="flex flex-col gap-1 text-sm text-destructive-text"
       >
         {errors.map((item) => (
           <li key={item.key} id={`${errorsId}-${item.key}`}>

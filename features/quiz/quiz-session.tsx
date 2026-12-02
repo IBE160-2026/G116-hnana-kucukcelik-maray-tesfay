@@ -798,7 +798,7 @@ export function QuizSession({
             key={shownFailure.attempt}
             id={errorId}
             role="alert"
-            className="text-sm text-destructive"
+            className="text-sm text-destructive-text"
           >
             {shownFailure.message}
           </p>
@@ -906,7 +906,7 @@ export function AnswerFeedback({
     </div>
   );
   return (
-    <div data-answer-feedback="" className="flex flex-col gap-3 rounded-lg bg-muted p-4">
+    <div data-answer-feedback="" className="muted-surface flex flex-col gap-3 rounded-lg bg-muted p-4">
       <h3
         ref={verdictRef}
         tabIndex={-1}

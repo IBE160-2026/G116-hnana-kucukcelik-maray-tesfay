@@ -41,7 +41,7 @@ export function LogoutButton() {
   return (
     <div className="flex items-center gap-2">
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive-text">
           {error}
         </p>
       )}

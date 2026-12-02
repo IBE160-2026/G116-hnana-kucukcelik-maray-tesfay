@@ -169,7 +169,7 @@ export function QaSession({ documentId, lang }: { documentId: string; lang: stri
         <ol className="flex flex-col gap-4" aria-label="Samtalen">
           {turns.map((turn) => (
             <li key={turn.id} className="flex flex-col gap-2">
-              <div className="self-end max-w-[85%] rounded-lg bg-muted px-3 py-2">
+              <div className="muted-surface self-end max-w-[85%] rounded-lg bg-muted px-3 py-2">
                 <p className="text-xs text-muted-foreground">{QA_YOU}</p>
                 <p className="whitespace-pre-line break-words">{turn.question}</p>
               </div>
@@ -213,7 +213,7 @@ export function QaSession({ documentId, lang }: { documentId: string; lang: stri
           {busy && slow && <span className="text-sm text-muted-foreground">{QA_SLOW}</span>}
         </div>
         {error && (
-          <p id={errorId} role="alert" className="text-sm text-destructive">
+          <p id={errorId} role="alert" className="text-sm text-destructive-text">
             {error}
           </p>
         )}

@@ -162,7 +162,7 @@ export function DeleteAccountDialog() {
           </div>
         ) : email.status === "failed" ? (
           <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive-text">
               {MESSAGE_GENERIC}
             </p>
             <Button type="button" variant="outline" size="sm" onClick={() => void loadEmail()}>
@@ -175,7 +175,7 @@ export function DeleteAccountDialog() {
           </p>
         )}
         {error && (
-          <p id={errorId} role="alert" className="text-sm text-destructive">
+          <p id={errorId} role="alert" className="text-sm text-destructive-text">
             {error}
           </p>
         )}

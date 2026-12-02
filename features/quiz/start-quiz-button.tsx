@@ -80,7 +80,7 @@ function StartQuizForm({ documentId }: { documentId: string }) {
       </Button>
       {state && (
         <div className="flex flex-wrap items-center gap-2">
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-destructive-text">
             {state.error}
           </p>
           {failureKindOf(state.error) === "login" && (
