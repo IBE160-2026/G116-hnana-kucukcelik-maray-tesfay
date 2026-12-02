@@ -1,4 +1,5 @@
 import { LogoutButton } from "@/components/logout-button";
+import { DeleteAccountDialog } from "@/features/account";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import Link from "next/link";
 
@@ -12,6 +13,8 @@ export function AppHeader() {
         </Link>
         <div className="flex items-center gap-2">
           <ThemeSwitcher />
+          {/* Story 7.1 (spec 7.1 Decision 1): next to the theme switcher and "Logg ut". */}
+          <DeleteAccountDialog />
           <LogoutButton />
         </div>
       </div>

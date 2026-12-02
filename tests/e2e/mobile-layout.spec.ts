@@ -330,6 +330,15 @@ test("every app page fits 360 and 768 px and allows zoom; dialogs, sheets and fe
     "rename Course dialog",
     VIEWPORT.width,
   );
+  // Story 7.1 (spec 7.1 task 5): the account deletion dialog from the header,
+  // measured once the (long) email label has loaded; closed with "Avbryt".
+  await page.locator("header:visible").getByRole("button", { name: "Slett kontoen" }).click();
+  const deleteAccount = page.getByRole("alertdialog", { name: "Slette kontoen din?" });
+  await expect(deleteAccount.getByLabel(`Skriv inn ${s.email} for å bekrefte`)).toBeVisible();
+  await expectInsideScreen(deleteAccount, "delete account dialog", VIEWPORT.width);
+  await expectPageFits(page, "delete account dialog", VIEWPORT.width);
+  await deleteAccount.getByRole("button", { name: "Avbryt" }).click();
+  await expect(deleteAccount).toBeHidden();
   await page.goto(`/courses/${s.courseId}`);
   await checkDialog(
     page,
