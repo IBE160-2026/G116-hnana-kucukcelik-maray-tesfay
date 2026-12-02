@@ -213,9 +213,137 @@ Steg 4 og 5 er trygge å kjøre på nytt (Beslutning 3):
 - **Beslutning 6:** ingen kodeendring. Oppførselen er dekket av AD-6 (en jobb uten rad stopper stille) og av `ai_call_log_failed` og `P0002` i Q&A.
 - **Gjenbruk:** test- og E2E-hjelperne gjør allerede «Storage først, så bruker» (`deleteUserAndFiles` i `core-loop.spec.ts`, `deleteMobileUser` i `mobile-seed.ts`). Appkoden får sin egen implementasjon i `features/account`, fordi testhjelpere ikke skal importeres i appen.
 
+### Implementasjon (2026-12-02, oppgave 1–7)
+
+- **Filer:**
+  - `features/account/delete-account-action.ts`: Server Action, den eneste filen i `features/account` som importerer admin-klienten.
+  - `features/account/delete-storage.ts`: `listObjectPaths` og `removeUserObjects`. Klienten sendes inn som parameter, sidene leses med 100 per side, og det slettes i batcher på 100. Mapper følges til dybde 5, og etterpå sjekkes det at prefikset er tomt.
+  - `features/account/delete-messages.ts`: tekster og `normaliseEmail`/`emailMatches`.
+  - `features/account/components/delete-account-dialog.tsx`: dialogen.
+  - `components/app-header.tsx`: monterer dialogen og er fortsatt en serverkomponent.
+- **Navigering og `sessionGone` (U2):** når sesjonen allerede er borte, returnerer action-en `sessionGone: true` i tillegg, så klienten vet at den skal navigere til `/auth/login` (5.2).
+- **5.1, steg 6 er verifisert:** `signOut({ scope: "local" })` tømmer sesjonscookiene også etter at brukeren er slettet. Isolasjonstesten bruker en ekte `@supabase/ssr`-serverklient over en cookie-jar i minnet, og etter `deleteAccount` er alle `auth-token`-cookiene borte. Ingen eksplisitt cookie-sletting trengs.
+- **U4, utfallet:** tekstknappen «Slett kontoen» med `size="sm"` (`variant="ghost"`) får plass ved 360 px. `mobile-layout` er grønn på alle 16 rutene i tre motorer, og ikonknappen trengs ikke.
+  - Visuell merknad fra nettlesersjekken: ved 360 px brekker logo-lenken «AI Study Buddy» nå over to linjer. Headeren er fortsatt 65 px høy, og det er ingen overflyt.
+  - Bekreftelsesknappen er `aria-disabled` og ser ikke dempet ut, samme mønster som slettedialogen for kurs.
+- **Tester:**
+  - `tests/unit/account-delete-action.test.ts` (16): rekkefølge, e-post som ikke stemmer, Storage-feil som stopper før `deleteUser`, nytt forsøk, `signOut`-feil, ugyldig inndata, ingen e-post i loggen, sideinndeling og batcher.
+  - `tests/unit/delete-account-dialog.test.tsx` (5).
+  - `tests/isolation/account-delete.test.ts` (3) mot dev: alle 15 tabellene fylt, deretter 0; foreldreløs fil fjernet; 404 fra `getUserById`; innlogging feiler; cookie tømt; B med A sin e-post avvist.
+  - `tests/e2e/account-delete.spec.ts` i tre motorer.
+  - `mobile-layout` sjekker dialogen ved 360 px.
+  - `admin-imports.test.ts` tillater nøyaktig `delete-account-action.ts`.
+  - Listen over spec-filer er utvidet.
+- **`deferred-work.md`:** delvis feil (Beslutning 3) og andre enheter (U3) er ført inn.
+- **Verifisering etter oppgave 1–7:** `tsc` og lint rene; `npm test` 110 filer og 2057 tester grønne; E2E (chromium, firefox, webkit) 14 grønne og 2 hoppet over med vilje; 0 testbrukere igjen på dev.
+
 ## Review Triage Log
 
-(tom til review)
+### Pass 1 (2026-12-02): Blind Hunter (B#), Edge Case Hunter (E#), Verification Gap (V#)
+
+Diff: hele story-endringen (`scratchpad/story71-review.diff`, 1165 linjer). Navngitte risikoer:
+- (A) Andres data eller sletting uten riktig e-post: alle tre sier **holder**.
+- (B) Delvis feil, rekkefølge og trygg retry: **holder**, med forbehold (T3, T4, T5).
+- (C) Cookie, toast og navigasjon: **holder på happy path**, men er brutt på kantstiene (T1, T2).
+- (D) Header og dialog på 360 px, a11y og cacheComponents: **holder**, med små a11y-merknader (T7).
+
+| # | Funn (kilder) | Alvor | Rute |
+|---|---|---|---|
+| T1 | Sesjonen utløper mens dialogen er åpen. Proxyen svarer 401 `session_expired`, og catch-blokken viser «Noe gikk galt», så studenten blir sittende fast. Husmønsteret `isActionSessionExpired` brukes ikke. (B1, V1, E1) | Middels | patch |
+| T2 | `sessionGone`-grenen sletter ikke cookien. Meldingen settes inline og forsvinner med én gang ved navigasjon, og studenten får aldri vite at kontoen er slettet (tapt svar → retry → `user_not_found`). Ikke-nettverksfeil fra `getUser` (429/400) tolkes også som «sesjon borte». (B2, E2, E4) | Lav–middels | patch, **H1** |
+| T3 | To faner, eller et tapt svar: `deleteUser` gir 404 i det andre kallet og viser en generisk feil i stedet for idempotent suksess. (E3) | Lav | patch, **H2** |
+| T4 | En opplasting som kjører mellom verifisering og `deleteUser` etterlater en foreldreløs fil. (B3, V7, E7) | Lav | defer: legges til under Beslutning 3 i deferred-work |
+| T5 | Storage-sletting er sekvensiell og ubegrenset: ca. 2N+2 kall. Fra 5000 oppføringer i én mappe går den ikke gjennom. (B4, E6) | Lav | defer: legges til under Beslutning 3 i deferred-work |
+| T6 | `type="email"`: Chrome gjør om IDN-domener til punycode, så de aldri matcher. NFC og NFD sammenlignes også som ulike. (E5) | Lav | patch, **H3** |
+| T7 | Dialog-UX og a11y: ingen visuell disabled-tilstand, ikke destructive-variant, fokus flyttes ikke til feltet, ingen «prøv igjen» når e-postoppslaget feiler, ingen aria-live på lastelinjen. (B6, E8) | Lav | **H4** |
+| T8 | Testhull: E2E sjekker ikke `error` på Storage-list (B5); ingen nettleser-assert på at cookien er borte (V2); feilmeldingsteksten ved feil e-post er ikke testet (V3); retryable-grenen i `getUser` er ikke testet (V4); «login feiler» godtar hvilken som helst feil (V5); listen med 15 tabeller er hardkodet (V6); småstier (V8). | Lav | patch (tester) |
+
+Forslag til de menneskelige beslutningene:
+- **H1 (T2):** I action-ens `sessionGone`-gren kalles `signOut({scope:"local"})`. Klienten viser `toast(result.error)` før navigasjon. Bare `AuthSessionMissingError` og 401/403/404 regnes som «borte»; alt annet gir `MESSAGE_GENERIC`. Anbefaling: patch.
+- **H2 (T3):** 404 fra `deleteUser` behandles som gjort, og flyten går videre til `signOut` og `{ok:true}`. Anbefaling: patch (én linje og én test).
+- **H3 (T6):** `type="text"` med `inputMode="email"`, `autoCapitalize="none"`, `spellCheck={false}`, og `.normalize("NFC")` i `normaliseEmail`. Anbefaling: patch.
+- **H4 (T7):** Patch: fokus til feltet når e-posten er klar, `aria-live="polite"` på lastelinjen, og en «Prøv igjen»-knapp når oppslaget feiler. Visuell disabled og destructive-variant: avvis som tilsiktet (samme mønster som kurssletting; U4 sier at knappen ikke dimmes visuelt). Alternativet er å patche alt.
+
+**Menneskelige beslutninger (2026-12-02):**
+- **H1:** patch, som foreslått.
+- **H2:** patch.
+- **H3:** patch, NFC på begge sider.
+- **H4:** alternativ a. Bare den funksjonelle halvdelen: fokus, `aria-live` og «Prøv igjen». Ingen visuell demping og ingen rød knapp, i samme mønster som `delete-course-dialog.tsx` og U4.
+- **T4 og T5:** defer.
+- **T8:** patch alle.
+
+### Patch-runden (2026-12-02)
+
+- **T1:** Catch-blokken i dialogen sjekker `isActionSessionExpired(e)`. Proxyens 401 `session_expired` følger nå samme sluttbane som `sessionGone`.
+- **T2/H1:** Action-en regner bare manglende bruker, `AuthSessionMissingError` og 401/403/404 som «sesjonen er borte», og kaller da `signOut({scope:"local"})`. En feil der blir bare logget. Alle andre feil fra `getUser` (429, 400, nettverk og 5xx) gir `MESSAGE_GENERIC`, og ingenting blir slettet. Ved «sesjonen er borte» lukker dialogen seg, viser toasten «Du må logge inn på nytt.» og går så til `/auth/login`. Meldingen står altså ikke lenger inline.
+  - Dette er et godkjent avvik (H1) fra den frosne 5.2, som sier at meldingen vises inline.
+  - Ved 401 fra proxyen kjørte action-en aldri, så ingen server-`signOut` skjer. Proxyen har da allerede funnet at sesjonen ikke er gyldig.
+- **T3/H2:** En 404 fra `deleteUser` logges som `account_already_deleted`. Flyten fortsetter til `signOut` og `{ok:true}`, som er samme sluttbane som en vellykket sletting.
+- **T6/H3:** Feltet er `type="text"` med `inputMode="email"`, `autoCapitalize="none"`, `autoCorrect="off"` og `spellCheck={false}`. `normaliseEmail` gjør trim, `normalize("NFC")` og lower-case, og brukes både i klienten og på serveren.
+- **T7/H4:**
+  - Fokus flyttes til feltet når e-posten er klar.
+  - Lastelinjen har `role="status"` og `aria-live="polite"`.
+  - Et mislykket oppslag viser feilen og knappen «Prøv igjen», som henter e-posten på nytt. Den nye UI-teksten er `DELETE_ACCOUNT_RETRY` i `delete-messages.ts`.
+  - Bekreftknappen er uendret.
+- **T4 og T5:** To nye oppføringer i `deferred-work.md`, ved siden av oppføringene for Beslutning 3 og U3.
+- **T8:** Nye eller strammere tester.
+  - Enhet, action:
+    - 401/403/404 gir «sesjonen er borte» med `signOut`.
+    - 429/400/nettverk/5xx gir generisk feil uten `signOut`.
+    - `signOut`-feil når sesjonen er borte.
+    - 404 fra `deleteUser`.
+    - Teksten for feil e-post.
+    - NFC.
+    - Grensen på 320 tegn.
+    - `MAX_DEPTH` og `MAX_LIST_PAGES`: 5000 feiler, 4999 går gjennom.
+    - Loggtesten spionerer nå på alle `console`-nivåer.
+  - Enhet, dialog:
+    - «Sesjonen er borte», både fra flagget og fra proxyens 401.
+    - En annen avvisning gir generisk feil.
+    - Serverens svar om feil e-post vises inline med `aria-invalid` og `aria-describedby`.
+    - Feltattributter og fokus.
+    - Æøå i NFD.
+    - Live-region.
+    - «Prøv igjen» etter at oppslaget kaster.
+    - Et gammelt oppslag forkastes, og lukk og åpne på nytt laster på nytt.
+    - Escape og Avbryt er blokkert mens slettingen kjører.
+  - Isolasjon:
+    - `TABLES` sammenlignes med alle `create table public.*` i migrasjonene (V6).
+    - Innlogging etter sletting må gi `invalid_credentials` (V5).
+  - E2E:
+    - Det finnes en `auth-token`-cookie før slettingen, og ingen etter (V2).
+    - Storage-listen sjekker `error === null` (B5).
+  - V3: E2E kan ikke nå serverens svar om feil e-post, fordi knappen er deaktivert i klienten. Teksten dekkes av enhetstesten og isolasjonstesten.
+
+### Pass 2 (2026-12-02): egen konsistenssjekk av patch-runden
+
+- **(A) holder fortsatt.**
+  - `userId` kommer bare fra `getUser()`.
+  - E-postsjekken (nå med NFC) kjører før admin-klienten lages.
+  - Grenen for «sesjonen er borte» og grenen for andre feil returnerer begge før `createAdminClient`. Det er dekket av enhetstester.
+- **(B) holder.**
+  - Rekkefølgen er Storage, verifisering, `deleteUser`, `signOut`.
+  - 404 fra `deleteUser` gjør steg 5 idempotent.
+  - T4 og T5 er utsatt.
+- **(C) holder nå også på kantstiene.**
+  - Alle tre veiene der sesjonen er borte (manglende sesjon, 401/403/404 og proxyens 401) ender i lukket dialog, toast og `/auth/login`.
+  - Når action-en kjører, slettes cookien.
+  - Andre feil gir den generiske feilmeldingen, og brukeren kan prøve igjen.
+- **(D) holder.**
+  - `AppHeader` er uendret.
+  - E2E for mobillayout (dialogen på 360 px) er grønn i alle tre motorer.
+  - Knappen er uendret etter H4.
+- **Ingen nye funn.**
+  - Toasten for «sesjonen er borte» bruker `MESSAGE_SESSION_GONE` uansett kilde, så teksten er identisk.
+  - Fokus-effekten kjører bare når dialogen er åpen og e-posten klar.
+  - «Prøv igjen» øker oppslagstelleren, så et gammelt oppslag kan ikke overskrive det nye.
+- **Den frosne blokken er urørt.** Sjekksummen er fortsatt `b121fe17…7277`.
+
+**Verifisering etter patch-runden:**
+- `tsc` og lint er rene.
+- `npm test`: 110 filer og 2081 tester er grønne (+24).
+- E2E (chromium, firefox og webkit): 14 er grønne og 2 er hoppet over med vilje.
+- Ingen testbrukere er igjen på dev.
 
 ## Verifisering
 
