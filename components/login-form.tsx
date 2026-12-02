@@ -8,7 +8,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,7 +64,7 @@ export function LoginForm({
     <div className={cn("flex flex-col gap-6", className)} {...props}>
       <Card>
         <CardHeader>
-          <CardTitle className="text-2xl">Logg inn</CardTitle>
+          <h1 className="text-2xl font-semibold leading-none tracking-tight">Logg inn</h1>
           <CardDescription>
             Skriv inn e-post og passord for å logge inn.
           </CardDescription>
@@ -97,7 +96,7 @@ export function LoginForm({
                 />
               </div>
               {error && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-sm text-destructive-text">
                   {error}
                 </p>
               )}

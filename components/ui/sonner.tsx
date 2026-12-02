@@ -20,7 +20,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
           cancelButton:
-            "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
+            // Story 7.2 (U1): text-foreground, since text-muted-foreground on
+            // bg-muted is 4.34:1 in light mode (below WCAG 1.4.3).
+            "group-[.toast]:bg-muted group-[.toast]:text-foreground",
         },
       }}
       {...props}

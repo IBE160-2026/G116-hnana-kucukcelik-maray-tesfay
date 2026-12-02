@@ -34,9 +34,12 @@ import { PointQuestion, PointReason } from "./point-question";
 // Review patch (2026-11-24): the Question carries its verification badge
 // and, while unverified, the reason, as in the list (B5); the student's own
 // short answer gets the Output Language's lang like the other answer text,
-// not an inherited nb (B4); focus moves to the header's "Lukk" on opening;
-// a pointer press outside within DOUBLE_CLICK_GUARD_MS of opening (the
-// second click of a double click on "Vis spørsmålet") does not close it (E5).
+// not an inherited nb (B4); a pointer press outside within
+// DOUBLE_CLICK_GUARD_MS of opening (the second click of a double click on
+// "Vis spørsmålet") does not close it (E5).
+//
+// Story 7.2 (Decision 7): focus moves to the panel's heading on opening
+// (tabIndex -1, like "Side N av M" in the source view), no longer to "Lukk".
 
 /**
  * A press outside the panel this soon after it opened is the rest of the
@@ -73,7 +76,7 @@ export function WeakPointDetailSheet({
   /** Where focus goes when the panel has closed (the list decides). */
   onCloseAutoFocus: (event: Event) => void;
 }) {
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   return (
     <Sheet open={target !== null} onOpenChange={(next) => !next && onClose()}>
       {target && (
@@ -83,9 +86,9 @@ export function WeakPointDetailSheet({
           // The stock X (English "Close") is replaced by the header's "Lukk".
           className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-none lg:w-1/2 lg:max-w-2xl [&>button:first-child]:hidden"
           onOpenAutoFocus={(event) => {
-            // "Lukk", not the hidden stock X that comes first in the DOM.
+            // The heading, not the hidden stock X that comes first in the DOM.
             event.preventDefault();
-            closeRef.current?.focus();
+            headingRef.current?.focus();
           }}
           onPointerDownOutside={(event) => {
             if (Date.now() - target.openedAt < DOUBLE_CLICK_GUARD_MS) event.preventDefault();
@@ -93,10 +96,10 @@ export function WeakPointDetailSheet({
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <div lang="nb" className="flex shrink-0 items-center gap-2 border-b p-3">
-            <SheetTitle className="mr-auto text-base font-semibold">
+            <SheetTitle ref={headingRef} tabIndex={-1} className="mr-auto text-base font-semibold focus:outline-none">
               {WEAK_POINTS_TEXT.panelTitle}
             </SheetTitle>
-            <Button ref={closeRef} type="button" variant="ghost" size="sm" onClick={onClose}>
+            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               <X aria-hidden="true" />
               {WEAK_POINTS_TEXT.close}
             </Button>

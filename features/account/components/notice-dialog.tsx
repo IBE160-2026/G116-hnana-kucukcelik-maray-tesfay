@@ -78,7 +78,7 @@ export function NoticeDialog({ acknowledged, onAcknowledged }: Props) {
           </DialogDescription>
         </DialogHeader>
         {error && (
-          <p id={errorId} role="alert" className="text-sm text-destructive">
+          <p id={errorId} role="alert" className="text-sm text-destructive-text">
             {error}
           </p>
         )}

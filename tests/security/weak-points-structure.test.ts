@@ -145,8 +145,10 @@ describe("Story 3.4: the E2E setup (Decisions 7–10)", () => {
       .filter((file) => file.endsWith(".spec.ts"));
     // Story 5.5 (decision 4) added the mobile-layout test; Story 6.1 + 6.2
     // (spec 6, task 7) the Q&A flow.
-    // Story 7.1 (spec 7.1 task 5) added the account deletion flow.
+    // Story 7.1 (spec 7.1 task 5) added the account deletion flow; Story 7.2
+    // (spec 7.2 5.5) the axe scan.
     expect(specs.sort()).toEqual([
+      "tests/e2e/a11y.spec.ts",
       "tests/e2e/account-delete.spec.ts",
       "tests/e2e/core-loop.spec.ts",
       "tests/e2e/mobile-layout.spec.ts",

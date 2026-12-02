@@ -316,7 +316,7 @@ export function JobProgress({
             <p>{retryLimitText(row)}</p>
           )}
           {retryError && (
-            <p id={errorId} role="alert" className="text-destructive">
+            <p id={errorId} role="alert" className="text-destructive-text">
               {retryError}
             </p>
           )}

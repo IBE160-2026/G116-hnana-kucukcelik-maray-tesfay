@@ -485,7 +485,7 @@ function ReviewSessionState({
       {failure && (
         <div className="flex flex-col items-start gap-2">
           {/* Remounted on each failure, so a repeated message is announced again. */}
-          <p key={failure.attempt} id={errorId} role="alert" className="text-sm text-destructive">
+          <p key={failure.attempt} id={errorId} role="alert" className="text-sm text-destructive-text">
             {failure.message}
           </p>
           {failureAction}

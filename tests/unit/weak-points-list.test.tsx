@@ -678,11 +678,19 @@ describe("V7: a Question that is no longer a Weak Point", () => {
 });
 
 describe("V8: focus", () => {
-  it("opening the panel moves focus to its 'Lukk'", async () => {
+  // Story 7.2 (Decision 7): the heading, as in the source view, not "Lukk".
+  it("opening the panel moves focus to its heading; Escape returns it to 'Vis spørsmålet'", async () => {
     detailMock.mockResolvedValue(MC_DETAIL);
     const user = renderList(ONE);
     const dialog = await openPanelFor(user, screen.getByRole("listitem"), "En primaernokkel identifiserer hver rad.");
-    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Lukk" }));
+    const heading = within(dialog).getByRole("heading", { name: "Svakt punkt" });
+    expect(document.activeElement).toBe(heading);
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(screen.getByRole("listitem")).getByRole("button", { name: "Vis spørsmålet" })),
+    );
   });
 
   it("panel → chip: focus moves to the source view's 'Side N av M' heading", async () => {

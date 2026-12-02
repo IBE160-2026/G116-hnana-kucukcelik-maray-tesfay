@@ -43,6 +43,8 @@ export default {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
         },
+        // Story 7.2 (Decision 8): red as text only, never a button fill.
+        "destructive-text": "hsl(var(--destructive-text))",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

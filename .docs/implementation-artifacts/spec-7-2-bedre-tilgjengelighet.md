@@ -204,6 +204,7 @@ Hvert punkt får: OK, rettet (med commit) eller kjent begrensning.
 
 - 2026-12-02: v1-utkast skrevet av orkestratoren etter kartleggingen og beslutningene Q1–Q4 og to direkte avgjørelser. Selvgjennomgangen fant U1–U4, som legges fram før frys.
 - 2026-12-02: U1–U4 avklart og innarbeidet (U1 (b), U2 (a), U3 til orientering, U4 godtatt). v1 godkjent og frosset (menneskelig godkjenning). Del 1–4 ligger i `<frozen-after-approval>`-blokken; `status: frozen`, `baseline_commit: '9593bc5'`. Sjekksum for blokken (ankret `awk` fra linjen som starter med `<frozen-after-approval` til linjen som starter med `</frozen-after-approval>`, `tr -d '\r' | sha256sum`): `3ebe21d5c3fdd5f42347ef98ca0321dc55266e0a8239b8b76c1e6e0ba6e45c9b`.
+- 2026-12-02: Beslutning 8 etter frys (H1, besluttet av brukeren): de røde fargene er rettet i hele appen (`--destructive` i lyst tema, ny `--destructive-text`). Den frosne blokken er ikke endret. Se Review Triage Log.
 
 ## Implementasjonsnotater
 
@@ -221,3 +222,130 @@ Menneskelige avklaringer: **U1** alternativ (b), **U2** alternativ (a), **U3** t
   Anbefaling: (a). WCAG 2.1 (2.4.7) krever bare synlig fokus, og 1 px i `--ring` (#0a0a0a i lyst, #d4d4d4 i mørkt tema) er synlig.
 - **U3 (Beslutning 7 endrer et valg fra Story 3.4).** Fokus på «Lukk» var ikke en frossen beslutning i spec 3.4, men ble gjort eksplisitt i patch-runden der (V8, `onOpenAutoFocus`). Endringen krever at jsdom-testen V8 oppdateres. Ingen ny produktbeslutning, bare til orientering.
 - **U4 (omfanget av «every screen»).** Forslaget skanner de 16 rutene, `not-found` og de åpne tilstandene, men ikke `app/courses/error.tsx` (kan ikke fremkalles stabilt) og ikke toastene (forsvinner etter noen sekunder, og innholdet er vanlig tekst på `bg-background`). Er det godt nok, eller skal en toast skannes (for eksempel etter at et kurs er opprettet)?
+
+### Implementasjon (2026-12-02, oppgave 1–6)
+
+**Filer:**
+- **Kontrast (oppgave 1):** `app/globals.css` har fått `.muted-surface` i `@layer components` (lyst tema 40 %, `.dark .muted-surface` 63,9 %). Klassen er satt på Q&A-boblen (`features/qa/components/qa-session.tsx`) og tilbakemeldingskortet (`features/quiz/quiz-session.tsx`). I `components/ui/sonner.tsx` har `cancelButton` fått `text-foreground` (U1).
+- **Innlogging og registrering (oppgave 2):** den ytre `<div>` er `<main>` i `app/auth/login/page.tsx` og `app/auth/sign-up/page.tsx`. `CardTitle` er byttet ut med `<h1>` (samme klasser) i `components/login-form.tsx` og `components/sign-up-form.tsx`, og den ubrukte `CardTitle`-importen er fjernet.
+- **Fokusring på lenker (oppgave 3):** `a:focus-visible { @apply rounded-sm outline-none ring-1 ring-ring; }` i `@layer base` (etter review B1 = E1: `:where(a):focus-visible`, se Review Triage Log).
+- **Panelet for svake punkter (oppgave 4):** `weak-point-detail-sheet.tsx` fokuserer `SheetTitle` (ref, `tabIndex={-1}`, `focus:outline-none`, som overskriften i kildevisningen). `closeRef` er fjernet.
+- **axe-testen (oppgave 5):**
+  - `@axe-core/playwright` 4.10.2 som devDependency med fast versjon (`package.json`, `package-lock.json`).
+  - Ny `tests/e2e/a11y.spec.ts`. I `playwright.config.ts` står `A11Y_CHROMIUM_ONLY`, og `CHROMIUM_ONLY` er utvidet.
+  - Ny `tests/security/a11y-structure.test.ts`: rutedekning, regler, varianter, motor, versjon, kontrast-tokens og fokusregelen. Den har også en vakt mot `bg-muted` sammen med `text-muted-foreground` på samme element.
+  - `tests/security/mobile-e2e-structure.test.ts` er oppdatert for den nye `CHROMIUM_ONLY`, og `weak-points-structure.test.ts` har fått spec-filen i listen.
+  - Ny `tests/unit/auth-pages.test.tsx`, og jsdom-testen V8 i `tests/unit/weak-points-list.test.tsx` er oppdatert (fokus på overskriften, Esc tilbake til «Vis spørsmålet»).
+
+**Faktarettelse til del 1 (frossen, ikke endret):** kartleggingen kjørte `@axe-core/playwright` 4.10.2, og den bruker sin egen `axe-core` 4.10.3. Det står «axe-core 4.14» i del 1; 4.14.0 er en annen kopi i `node_modules` som ikke ble brukt. Funnene er de samme. Den permanente testen bruker den samme 4.10.2 / 4.10.3.
+
+**Kontroll av at testen faktisk fanger feilen:** med `muted-surface` fjernet midlertidig fra Q&A-boblen feilet axe-testen (1280, lyst tema) med `Q&A with an answer (1280 light) — color-contrast [serious] … .text-xs.text-muted-foreground`. Med fiksen på plass igjen består den.
+
+**Kontrastsjekker axe ikke kunne avgjøre** (annotasjoner, ikke feil), etter at testen venter på animasjoner: 12 skjermer, alle med årsaken «partially overlaps» eller «overlapped by another element»:
+- dialogene (tittel og beskrivelse);
+- panelet for svake punkter;
+- kildevisningen, der pdf.js-tekstlaget er gjennomsiktige `span`-er over lerretet, som de skal være.
+
+Teksten er `text-foreground` eller `text-muted-foreground` på hvit eller mørk kortbakgrunn (4,74:1 eller bedre). Ingen tiltak.
+
+**Verifisering etter oppgave 1–6:**
+- `tsc` og lint er rene.
+- `npm test`: 112 filer og 2093 tester er grønne.
+- E2E (chromium, firefox og webkit): 25 grønne og 2 hoppet over med vilje. axe-testen er 11 av 11 grønne i chromium.
+- 0 testbrukere igjen på dev.
+- Sjekksummen er uendret (`3ebe21d5…`).
+
+## Review Triage Log
+
+### Pass 1 (2026-12-02): tre reviewere på `story72-review.diff`
+
+Reviewerne var Blind Hunter (B#), Edge Case Hunter (E#) og Verification Gap (V#). Risikoene var A (kontrasten), B (lenkeringen), C (axe-testen dekker det den sier) og D (fokus i panelet).
+
+| Risiko | Blind Hunter | Verification Gap | Edge Case Hunter |
+|---|---|---|---|
+| A | holder | holder | holder lokalt; app-bred feil funnet (E2) |
+| B | delvis brutt (B1) | delvis | delvis brutt (E1) |
+| C | delvis brutt (B4) | holder | delvis brutt (E3) |
+| D | holder | holder | holder |
+
+| Funn | Hva | Rute | Utfall |
+|---|---|---|---|
+| B1 = E1 | `a:focus-visible` (0,1,1) slo en lenkes egne utilities: en `Button asChild`-lenke fikk `rounded-sm` i stedet for `rounded-md` ved tastaturfokus | teknisk | **Rettet:** `:where(a):focus-visible` (0,1,0). Ny E2E-sjekk: «Last opp»-lenken beholder 6px radius under `:focus-visible`. Mutasjonssjekk: med den gamle selektoren feiler den (4px). Strukturtesten forbyr den nakne selektoren. |
+| B4 = V3 = E3 | Ingenting sjekket at mørkt tema faktisk var aktivt før skanningen, så en «1280 dark» kunne skanne lyst tema | teknisk | **Rettet:** `scan()` sjekker først `dark`/`light`-klassen på `<html>`. Strukturtesten krever sjekken. |
+| V4 | Kildevisningen ble skannet uten å vite om den var åpen som dialog (360) eller i panel (1280) | teknisk | **Rettet:** sjekk av dialog synlig under 1024 px og 0 dialoger ellers. |
+| E9 | `test.setTimeout(240_000)` var unødvendig etter at ventingen ble strammet inn | teknisk | **Rettet:** fjernet; testene holder seg innenfor standardtiden. |
+| B2, E4 | Kommentarer som beskrev gammel oppførsel (networkidle, fokusregelen) | teknisk | **Rettet** (kommentarene). |
+| B8 | Overskriften i spec-filen og i testene stemte ikke med beslutningsnummereringen | teknisk | **Rettet.** |
+| V1 | Strukturtesten leste rutelisten med kommentarene, så en utkommentert rute telte som dekket | teknisk | **Rettet:** `withoutComments()`, og løkkene må gå gjennom hele listene (ingen `slice`/`filter`). |
+| V2 | Ingenting sikret at alle åpne tilstander ble skannet og at hver test endte i `expectNoViolations` | teknisk | **Rettet:** strukturtesten krever settet av tilstander og nøyaktig fire `expectNoViolations(found);`. Brudd filtreres ikke. |
+| B5 | Testen for lenkeringen sammenlignet hele `box-shadow` | teknisk | **Rettet:** bare ringsegmentet `0px 0px 0px 1px` sammenlignes, og `outline` må være gjennomsiktig. |
+| B3 = E5 = V6 | Vakten mot `bg-muted` sammen med `text-muted-foreground` ble beskrevet som sterkere enn den er | teknisk | **Rettet:** nytt navn og en kommentar om grensene; axe-skanningen er den egentlige vakten. |
+| V10 | Spec-en manglet et sted for resultatene fra sjekklisten i 5.6 | teknisk | **Rettet:** plassholder under Verifisering nedenfor. |
+| **E2** | `text-destructive` er 3,76:1 på lys og 1,98:1 på mørk bakgrunn, og `destructive-foreground` på `destructive` er 3,61:1 i lyst tema. Dette er reelle brudd på WCAG 1.4.3 i rundt 23 filer, utenfor det skannede settet (feilmeldinger og destruktive knapper vises ikke i noen skannet tilstand). | **menneskelig beslutning (H1)** | **Rettet** etter Beslutning 8 (se nedenfor). |
+| B6 | Testene i `a11y.spec.ts` kjører serielt per variant | utsatt | Fungerer; parallellisering kan gjøres senere. Se deferred-work.md. |
+| B7 | Den mørke verdien 63,9 % står to steder (token og `.dark .muted-surface`) | utsatt | Strukturtesten låser begge. Se deferred-work.md. |
+| V5 / E6 | Bare én variant av tilbakemeldingen i quizen skannes (riktig/feil, ikke alle typer) | utsatt | Se deferred-work.md. |
+| V7 | Lenkeringen er E2E-testet på én lenke (logoen) og én `Button`-lenke | utsatt | Regelen er global; se deferred-work.md. |
+| V8 | Det er ikke bevist at best-practice-funnet `region` er borte, fordi testen bare kjører WCAG-tagger (Beslutning 5) | utsatt | Se deferred-work.md. |
+| V9 | Bare «incomplete» for `color-contrast` annoteres; andre uavgjorte regler vises ikke | utsatt | Se deferred-work.md. |
+| E8 | En lenke som brytes over flere linjer får ringen per linjeboks | utsatt | Kosmetisk; se deferred-work.md. |
+| E7 | Shift+Tab fra den fokuserte overskriften i panelet går ikke ut av panelet | avvist | Tilsiktet: fokusfellen i dialogen, samme som i kildevisningen (Beslutning 7). |
+
+### Pass 2 (2026-12-02): egen konsistenssjekk etter patchene
+
+- Sjekksummen for den frosne blokken er uendret (`3ebe21d5…`).
+- Strukturtesten (14 tester) og `tsc` er grønne. axe-testen i chromium er 11 av 11 grønne etter patchene.
+- Mutasjonssjekkene:
+  - Med `muted-surface` fjernet fra Q&A-boblen feiler axe-testen (fra implementasjonen).
+  - Med `a:focus-visible` i stedet for `:where(a):focus-visible` feiler radius-sjekken (forventet «6px», fikk «4px»). Begge filene er satt tilbake.
+- Ingen nye funn. Ingen endring i Beslutning 1–7. E2 venter på menneskelig beslutning.
+
+### H1 → Beslutning 8 (besluttet av bruker 2026-12-02: fiks nå)
+
+Beslutningen er tatt etter frys, av samme type som U1–U4, og endrer ikke den frosne blokken. Den utvider kontrastfiksen fra Beslutning 1 til de røde fargene i hele appen.
+
+- **Lyst tema:** `--destructive` går fra `0 84.2% 60.2%` til `0 84.2% 46%`. Én verdi løser begge bruksområdene: rød tekst på hvitt får 5,22:1 (var 3,76), og hvit tekst på knappen får 5,00:1 (var 3,61). `--destructive-foreground` er uendret.
+- **Mørkt tema:** `--destructive` (`0 62.8% 30.6%`) og `--destructive-foreground` (`0 0% 98%`) er uendret, siden knappen allerede har 9,60:1.
+- **Ny token for tekst:** `--destructive-text` er `0 62.8% 60%` i mørkt tema (5,21:1 mot bakgrunnen, var 1,98:1) og lik `--destructive` i lyst tema. Den er tilgjengelig som Tailwind-fargen `destructive-text`.
+- **Hvorfor mørkt tema trenger to tokens:** knappen trenger en mørk rød under lys tekst, mens rød tekst på mørk bakgrunn trenger en lys rød. Ingen enkelt lyshet gir minst 4,5:1 for begge (bekreftet av brukeren ved uttømmende skanning).
+- **Klassebytte:** alle 22 forekomster av `text-destructive` som ren tekstfarge (21 filer: feilmeldinger med `role="alert"`, feillisten i opplastingen og `app/courses/error.tsx`) er byttet til `text-destructive-text`.
+  - Teknisk sjekk før byttet: ingen av dem stod på samme element som `bg-destructive`. Knappen og badgen bruker `bg-destructive text-destructive-foreground` og er ikke endret.
+  - Ordgrensen er kontrollert: `text-destructive-foreground` er urørt.
+
+### Pass 3 (2026-12-02): Beslutning 8 verifisert
+
+- **Kontrast etterregnet** med et node-skript (HSL → RGB → relativ luminans, som i kartleggingen):
+
+  | Kombinasjon | Lyst tema | Mørkt tema |
+  |---|---|---|
+  | Tekst mot bakgrunn | 5,22:1 | 5,21:1 |
+  | Knapp | 5,00:1 | 9,60:1 |
+
+  Alle fire er ≥ 4,5:1.
+- **Merknader fra etterregningen, ikke rettet:**
+  - Mørk `--destructive-text` på en `bg-muted`-flate (14,9 %) gir 3,98:1. Ingen av de 22 forekomstene står på en muted-flate: feilmeldingene i opplastingen, Q&A og quizen er søsken av muted-elementene, ikke barn av dem.
+  - Hover på knappen (`bg-destructive/90`) er 4,55:1 i lyst tema.
+  - Hover på badgen (`/80`) er 4,00:1 i lyst tema. Badgene «Noe gikk galt» og «Kan ikke leses» er statusetiketter uten interaksjon; hover er en kortvarig tilstand.
+- **Strukturtesten** (`tests/security/a11y-structure.test.ts`, nå 16 tester) låser de eksakte HSL-verdiene for `--destructive`, `--destructive-foreground` og `--destructive-text` i begge temaer, Tailwind-fargen, og at ingen fil bruker `text-destructive` som tekstfarge. axe kan ikke stoles på her, fordi kontrastregelen havner i «incomplete» i dialogene.
+- **Mutasjonssjekker:** hver av disse ble fanget av strukturtesten, og filene ble satt tilbake byte-for-byte:
+  - lyst `--destructive` tilbake til 60,2 %;
+  - mørk `--destructive-text` satt til 30,6 %;
+  - én `text-destructive` tilbake i `qa-session.tsx`.
+- **Full verifisering:**
+  - `tsc` og lint er rene.
+  - `npm test`: 2098 av 2099 grønne i den samlede kjøringen. Den ene feilen var `tests/isolation/quiz-history.test.ts`, der `getPreviousWeakPointCount` traff sin abort-timeout på 3000 ms under parallell last mot dev; testen brukte 3911 ms. Filen er grønn alene (9 av 9). Ingen av filene er endret i denne storyen.
+  - E2E (chromium, firefox og webkit): 25 grønne og 2 hoppet over med vilje. axe-testen er 11 av 11 grønne, bare i chromium.
+  - 0 testbrukere igjen på dev.
+  - Sjekksummen er uendret (`3ebe21d5…`).
+
+## Verifisering
+
+### Skjermleser-sjekklisten (5.6), kjøres av studenten
+
+For hvert punkt: OK / rettet / kjent begrensning, med en kort merknad. Kjøres med NVDA på Windows og VoiceOver på iPhone.
+
+- (fylles inn etter studentens gjennomgang)
+
+### Prod-sjekk
+
+- (fylles inn etter merge og deploy)

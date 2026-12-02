@@ -38,7 +38,11 @@ describe("Story 5.5: Playwright projects", () => {
     expect(config).toMatch(/\{ name: "firefox", use: \{ browserName: "firefox" \}, testIgnore: CHROMIUM_ONLY \}/);
     expect(config).toMatch(/\{ name: "webkit", use: \{ browserName: "webkit" \}, testIgnore: CHROMIUM_ONLY \}/);
     expect(config.match(/channel: "msedge"/g)).toHaveLength(1);
-    expect(config).toMatch(/const CHROMIUM_ONLY = CORE_ALL_ENGINES \? \[\] : \["\*\*\/core-loop\.spec\.ts"\];/);
+    // Story 7.2 (Decision 4): a11y.spec.ts is chromium only, whatever E2E_CORE_ALL_ENGINES says.
+    expect(config).toMatch(/const A11Y_CHROMIUM_ONLY = \["\*\*\/a11y\.spec\.ts"\];/);
+    expect(config).toMatch(
+      /const CHROMIUM_ONLY = \[\.\.\.\(CORE_ALL_ENGINES \? \[\] : \["\*\*\/core-loop\.spec\.ts"\]\), \.\.\.A11Y_CHROMIUM_ONLY\];/,
+    );
   });
 
   it("E2E_CORE_ALL_ENGINES accepts 1 or true, any case (review E9)", () => {
