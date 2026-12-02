@@ -2,7 +2,7 @@
 spec: spec-7-1-slette-kontoen-min
 stories: ["7.1 Slette kontoen min"]
 epic: 7
-status: frozen
+status: done
 baseline_commit: '093a388'
 version: v1
 frs: [FR4]
@@ -347,4 +347,17 @@ Forslag til de menneskelige beslutningene:
 
 ## Verifisering
 
-(tom til verifisering)
+- **Automatiske tester og bygg** (etter patch-runden, 2026-12-02):
+  - `tsc` og `npm run lint` rene; `npm test` 110 filer og 2081 tester grønne;
+  - E2E i chromium, firefox og webkit: 14 grønne og 2 hoppet over med vilje (desktop-passet kjører bare i chromium). Slette-flyten dekker feil e-post (knappen sperret), riktig e-post med store bokstaver og mellomrom, toasten, `/auth/login`, at session-cookien er borte, at brukeren, radene og Storage-prefikset er borte, og at samme e-post ikke kan logge inn igjen. Dialogen er målt på 360 px;
+  - isolasjonstesten mot dev er grønn: alle 15 tabeller (sjekket mot migrasjonene) og Storage er tomme for A, B kan ikke slette A med A's e-post, `getUserById` gir 404, og innlogging gir `invalid_credentials`;
+  - sjekksummen for den frosne blokken er uendret (`b121fe17…`), og det er 0 testbrukere igjen på dev.
+- **Secrets-scan** før commit `3b9a583` var ren.
+- **Utrulling:**
+  - ingen migrasjon (kaskaden og Storage-policyene fantes fra før);
+  - merge `aa00147` til `main`, Vercel success 2026-12-02 16:48 UTC.
+- **Prod, menneskelig verifisering (2026-12-02),** gjort av studenten selv på aistudybuddy-plum.vercel.app med en frittstående testkonto:
+  - «Slett kontoen» i headeren åpnet dialogen; først vistes lasteindikatoren, deretter riktig e-postadresse og bekreftelsestekst (Beslutning 7);
+  - feil tekst i feltet og et trykk på «Slett kontoen» gjorde ingenting. Knappen er bevisst ikke visuelt nedtonet, bare `aria-disabled` og sperret i `confirm()` (U4, H4);
+  - riktig e-postadresse og «Slett kontoen» slettet kontoen, toasten «Kontoen din og alt innholdet er slettet.» ble vist, og brukeren ble sendt til `/auth/login` (Beslutning 2).
+- **Ingen avvik observert i prod.** Kjente, godtatte begrensninger står i `deferred-work.md`: delvis feil (Beslutning 3), andre enheter inntil `jwt_expiry` (U3), opplasting midt i slettingen (T4) og Storage-grensene (T5).
