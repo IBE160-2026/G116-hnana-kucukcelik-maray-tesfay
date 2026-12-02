@@ -73,9 +73,9 @@ development_status:
   5-5-fungerer-på-mobilbredde: done
   epic-5-retrospective: optional
 
-  epic-6: in-progress
-  6-1-stille-spørsmål-om-et-dokument: in-progress
-  6-2-oppfølgingsspørsmål-i-samme-økt: in-progress
+  epic-6: done
+  6-1-stille-spørsmål-om-et-dokument: done
+  6-2-oppfølgingsspørsmål-i-samme-økt: done
   epic-6-retrospective: optional
 
   epic-7: backlog

@@ -2,7 +2,7 @@
 spec: spec-6-spor-dokumentet
 stories: ["6.1 Stille spørsmål om et dokument", "6.2 Oppfølgingsspørsmål i samme økt"]
 epic: 6
-status: frozen
+status: done
 baseline_commit: '34f9133'
 version: v2
 frs: [FR30, FR31, FR32, NFR10]
@@ -395,6 +395,7 @@ Typene regenereres etterpå (AD-14).
     - **Avvik A3 er fjernet:** med Beslutning 5 oppfylles FR-32 slik den står.
     - **AK-ene for 6.2** er delt i S1 (bevart) og S3/S5/reload (tom), slik at de kan testes.
 - 2026-12-01: v2 godkjent og frosset (menneskelig godkjenning). Del 1–4 (omfang, beslutninger, avvik og akseptansekriterier) ligger i `<frozen-after-approval>`-blokken; `status: frozen`, `baseline_commit: '34f9133'`. Del 5–9 er arbeidsdeler. Sjekksum for blokken (ankret `awk` fra linjen som starter med `<frozen-after-approval` til linjen som starter med `</frozen-after-approval>`, `tr -d '' | sha256sum`): `89219956a8cf8ba74918ed671cffb46f792fcbe8f6b4af25efdfafbb093af1e0`.
+- 2026-12-02: implementert, reviewet (Pass 1 og 2), migrert til prod, merget som `d396a91` og verifisert i prod. `status: done`. Se Verifisering.
 
 ## Implementasjonsnotater
 
@@ -578,4 +579,20 @@ Pass 2 (2026-12-02): every row routed to patch in pass 1 is done, and the human'
 
 ## Verifisering
 
-(tom til verifisering)
+- **Automatiske tester og bygg** (etter patch-runden, 2026-12-02):
+  - `tsc` og `npm run lint` rene; `npm test` 107 filer og 2032 tester grønne;
+  - E2E i chromium, firefox og webkit: 11 grønne og 2 hoppet over med vilje (desktop-passet kjører bare i chromium). Q&A-flyten dekker spørsmål, kilde, oppfølgingsspørsmål, ikke funnet og S1, S3, S5 og S7;
+  - isolasjons- og RPC-testene mot dev er grønne;
+  - sjekksummen for den frosne blokken er uendret (`89219956…`), og det er 0 testbrukere igjen på dev.
+- **Måling mot ekte Claude:** se tabellen i Implementasjonsnotater. Alle fire kallene tok 1,7–2,0 s, godt under målet på 15 s (A2), og hurtigbufferen ble skrevet ved første spørsmål og lest ved oppfølgingen.
+- **Secrets-scan** før commit `3131c59` var ren.
+- **Utrulling:**
+  - prod-migrasjonen `20261201170000_qa_calls.sql` ble kjørt etter en dry-run og eksplisitt godkjenning, og `migration list` viser 25 av 25 synket;
+  - skrivebeskyttede kontroller viste at prod er identisk med dev: de to kolonnene, begge funksjonene (`security definer`, `search_path=""`, `execute` bare for `authenticated`, samme `prosrc`), og uendrede tabellrettigheter (`authenticated` bare `SELECT`), policy og RLS;
+  - merge `d396a91` til `main`, Vercel success 2026-12-01 23:54 UTC.
+- **Prod, menneskelig verifisering (2026-12-02),** bekreftet av brukeren med skjermbilder:
+  - lenken «Spør dokumentet» står på dokumentsiden, og tomtilstanden er riktig;
+  - et spørsmål gir svar med kilde og merket «Verifisert»;
+  - oppfølgingsspørsmål bygger på historikken;
+  - svarene kommer på dokumentets oppdagede språk (engelsk for dette dokumentet), uansett hvilket språk spørsmålet ble stilt på (Beslutning 2).
+- **Én observasjon, godtatt som mindre kvalitetssvakhet:** «er dette dokumentet på norsk» fikk et svar som begynte med «Yes» (feil) og så beskrev innholdet, likevel merket «Verifisert». «er dokumentet på russisk» ble besvart riktig. Det gjelder et uvanlig meta-spørsmål om dokumentet selv, ikke om innholdet, og blokkerer ikke lansering. Ført inn i `deferred-work.md` med en mulig forbedring av prompten.
