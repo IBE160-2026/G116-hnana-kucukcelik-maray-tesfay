@@ -2,7 +2,7 @@
 spec: spec-7-2-bedre-tilgjengelighet
 stories: ["7.2 Bedre tilgjengelighet"]
 epic: 7
-status: frozen
+status: done
 baseline_commit: '9593bc5'
 version: v1
 frs: []
@@ -205,6 +205,7 @@ Hvert punkt får: OK, rettet (med commit) eller kjent begrensning.
 - 2026-12-02: v1-utkast skrevet av orkestratoren etter kartleggingen og beslutningene Q1–Q4 og to direkte avgjørelser. Selvgjennomgangen fant U1–U4, som legges fram før frys.
 - 2026-12-02: U1–U4 avklart og innarbeidet (U1 (b), U2 (a), U3 til orientering, U4 godtatt). v1 godkjent og frosset (menneskelig godkjenning). Del 1–4 ligger i `<frozen-after-approval>`-blokken; `status: frozen`, `baseline_commit: '9593bc5'`. Sjekksum for blokken (ankret `awk` fra linjen som starter med `<frozen-after-approval` til linjen som starter med `</frozen-after-approval>`, `tr -d '\r' | sha256sum`): `3ebe21d5c3fdd5f42347ef98ca0321dc55266e0a8239b8b76c1e6e0ba6e45c9b`.
 - 2026-12-02: Beslutning 8 etter frys (H1, besluttet av brukeren): de røde fargene er rettet i hele appen (`--destructive` i lyst tema, ny `--destructive-text`). Den frosne blokken er ikke endret. Se Review Triage Log.
+- 2026-12-03: Story 7.2 lukket. Merget til `main` i `ae6f58d`, og Vercel-utrullingen var grønn. Studenten verifiserte i prod: det visuelle, VoiceOver på iPhone og NVDA på Windows (se Verifisering). Tre flyter ble ikke testet med skjermleser i denne runden og er notert som ikke dekket. `status: done`, og sjekksummen er uendret.
 
 ## Implementasjonsnotater
 
@@ -340,12 +341,48 @@ Beslutningen er tatt etter frys, av samme type som U1–U4, og endrer ikke den f
 
 ## Verifisering
 
-### Skjermleser-sjekklisten (5.6), kjøres av studenten
+### Automatiske tester og utrulling
 
-For hvert punkt: OK / rettet / kjent begrensning, med en kort merknad. Kjøres med NVDA på Windows og VoiceOver på iPhone.
+- Resultatene etter patch-runden og Beslutning 8 står i Pass 3 i Review Triage Log:
+  - `tsc` og lint er rene;
+  - `npm test` 2098 av 2099 i den samlede kjøringen; den ene var et timeout-flak, og filen er grønn alene;
+  - E2E 25 grønne og 2 hoppet over med vilje;
+  - axe 11 av 11 grønne i chromium;
+  - 0 testbrukere igjen på dev.
+- Secrets-scan før commit `dab1b4f` var ren.
+- Utrulling:
+  - ingen migrasjon;
+  - merge `ae6f58d` til `main`, Vercel success 2026-12-02.
 
-- (fylles inn etter studentens gjennomgang)
+### Prod, visuelt (2026-12-03, bekreftet av studenten på aistudybuddy-plum.vercel.app)
 
-### Prod-sjekk
+- **Rød feiltekst:** tydelig og lesbar (testet på feilen i «Spør dokumentet»). OK.
+- **Rød knapp:** mørkere rød med lesbar hvit tekst i slettedialogen for et element i studiematerialet. OK.
+  - Bekreftelsesknappene i slettedialogene for kurs, dokument og konto er nøytrale (`bg-primary`). Det er de bevisst og har alltid vært, etter Story 7.1 H4; Story 7.2 har ikke endret dem.
+- **Grå flater i lyst tema** (Q&A-boblen, tilbakemeldingen i quizen): en anelse mørkere grå. OK.
+- **Fokusring på lenker:** synlig på lenken i headeren. OK.
+- **Panelet for svake punkter:** Esc sender fokus tilbake til «Vis spørsmålet». OK.
+- **Innlogging og registrering:** begge sidene har `<main>` og én ekte `<h1>` (sjekket i DevTools). OK.
 
-- (fylles inn etter merge og deploy)
+### Skjermleser: VoiceOver (iPhone), kjørt av studenten
+
+- **Kildehenvisningen på et spørsmål:** meningsfull og lest riktig. OK.
+- **Kursoversikten** (forsiden med alle kurs): OK.
+
+### Skjermleser: NVDA (Windows), kjørt av studenten
+
+- **Overskrifter på flere sider:** ga mening og ble lest riktig. OK.
+- **Tab gjennom en opplastingsside:** OK.
+- **Tilbakemeldingen i quizen:** NVDA leser «Riktig» eller «Feil» når svaret kommer, uten at brukeren må lete etter det. Det bekrefter at fokus flyttes til tilbakemeldingen. OK.
+- **Panelet for svake punkter:** OK.
+
+### Ikke dekket i denne verifiseringsrunden
+
+Disse ble ikke eksplisitt testet med skjermleser, og regnes ikke som bestått:
+- repetisjonskortet (Tier 1);
+- flyten for å slette kontoen;
+- en faktisk utløst opplastingsfeil (på opplastingssiden ble bare Tab-navigering sjekket).
+
+### Resultat
+
+Ingen avvik observert i prod. Kjente, godtatte begrensninger og utsatte punkter står i `deferred-work.md` og i Review Triage Log (B6, B7, V5/E6, V7–V9, E8, rød tekst på muted-flater og hover på badgen).
