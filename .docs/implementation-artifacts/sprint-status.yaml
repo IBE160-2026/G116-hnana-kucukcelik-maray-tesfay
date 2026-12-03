@@ -53,14 +53,14 @@ development_status:
   2-6-åpne-kildesiden: done
   epic-2-retrospective: optional
 
-  epic-3: in-progress
+  epic-3: done
   3-1-repetere-flashcards-for-et-dokument: done
   3-2-ta-quiz-med-flervalgsspørsmål: done
   3-3-kortsvar-med-tilbakemelding-fra-ai: done
   3-4-se-svake-punkter-i-kurset: done
   epic-3-retrospective: optional
 
-  epic-4: backlog
+  epic-4: done
   4-1-redigere-studiemateriell: done
   4-2-slette-enkeltelementer: done
   epic-4-retrospective: optional
@@ -78,7 +78,7 @@ development_status:
   6-2-oppfølgingsspørsmål-i-samme-økt: done
   epic-6-retrospective: optional
 
-  epic-7: in-progress
+  epic-7: done
   7-1-slette-kontoen-min: done
   7-2-bedre-tilgjengelighet: done
   7-3-kostnads-og-kvalitetsoversikt-per-generering: done

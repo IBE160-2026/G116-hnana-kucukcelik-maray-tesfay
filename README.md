@@ -1,110 +1,70 @@
-<a href="https://demo-nextjs-with-supabase.vercel.app/">
-  <img alt="Next.js and Supabase Starter Kit - the fastest way to build apps with Next.js and Supabase" src="https://demo-nextjs-with-supabase.vercel.app/opengraph-image.png">
-  <h1 align="center">Next.js and Supabase Starter Kit</h1>
-</a>
+# AI Study Buddy
 
-<p align="center">
- The fastest way to build apps with Next.js and Supabase
-</p>
+Studieassistent laget i emnet IBE160. Studenten laster opp eget pensum (PDF, .txt, .md) i et kurs og får sammendrag, nøkkelbegreper, flashcards og quiz. Hvert element har en kildehenvisning til siden det kommer fra, og en kvalitetssjekk merker elementer som ikke støttes av teksten. Appen har også repetisjon, svake punkter, quizhistorikk og «Spør dokumentet».
 
-<p align="center">
-  <a href="#features"><strong>Features</strong></a> ·
-  <a href="#demo"><strong>Demo</strong></a> ·
-  <a href="#deploy-to-vercel"><strong>Deploy to Vercel</strong></a> ·
-  <a href="#clone-and-run-locally"><strong>Clone and run locally</strong></a> ·
-  <a href="#feedback-and-issues"><strong>Feedback and issues</strong></a>
-  <a href="#more-supabase-examples"><strong>More Examples</strong></a>
-</p>
-<br/>
+Teknologi: Next.js 16 (App Router), Supabase (Postgres med RLS, Auth, Storage), Claude (Anthropic) for KI, Tailwind og shadcn/ui. Appen kjører på Vercel.
 
-## Features
+Planlegging og beslutninger ligger i `.docs/`: PRD, UX, arkitektur, epics, én spec per story og `deferred-work.md` med kjente begrensninger.
 
-- Works across the entire [Next.js](https://nextjs.org) stack
-  - App Router
-  - Pages Router
-  - Proxy
-  - Client
-  - Server
-  - It just works!
-- supabase-ssr. A package to configure Supabase Auth to use cookies
-- Password-based authentication block installed via the [Supabase UI Library](https://supabase.com/ui/docs/nextjs/password-based-auth)
-- Styling with [Tailwind CSS](https://tailwindcss.com)
-- Components with [shadcn/ui](https://ui.shadcn.com/)
-- Optional deployment with [Supabase Vercel Integration and Vercel deploy](#deploy-your-own)
-  - Environment variables automatically assigned to Vercel project
+## Krav
 
-## Demo
+- Node.js 24 (rapportskriptet bruker `--env-file`)
+- Et Supabase-prosjekt for utvikling (og et eget for prod)
+- En Anthropic-API-nøkkel
+- Microsoft Edge for E2E-testene (Firefox og WebKit installeres med `npx playwright install firefox webkit`)
 
-You can view a fully working demo at [demo-nextjs-with-supabase.vercel.app](https://demo-nextjs-with-supabase.vercel.app/).
+## Miljøvariabler
 
-## Deploy to Vercel
+Kopier `.env.example` til `.env.local` og fyll inn verdiene. Filen skal aldri committes.
 
-Vercel deployment will guide you through creating a Supabase account and project.
+| Variabel | Hvor du finner den | Brukes til |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API | Appen |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → API Keys (publishable) | Appen |
+| `SUPABASE_SECRET_KEY` | Supabase → API Keys (secret) | Server (kontosletting), testopprydding |
+| `ANTHROPIC_API_KEY` | console.anthropic.com | Generering, tilbakemelding, Q&A |
+| `AI_MODEL` (valgfri) | – | Overstyrer standardmodellen |
+| `SUPABASE_DEV_PROJECT_REF` | Prosjekt-ref-en i URL-en til dev-prosjektet | Migrasjoner, E2E-vern, rapportskriptet |
+| `SUPABASE_DB_PASSWORD` | Databasepassordet som ble satt da prosjektet ble opprettet | Supabase CLI (`link`, `db push`) |
+| `SUPABASE_ACCESS_TOKEN` | supabase.com → Account → Access Tokens | Rapportskriptet (Management API) |
 
-After installation of the Supabase integration, all relevant environment variables will be assigned to the project so the deployment is fully functioning.
+For prod brukes en egen `.env.prod.local` med de samme Supabase-variablene for prod-prosjektet, og `SUPABASE_PROD_PROJECT_REF` i stedet for dev-ref-en.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvercel%2Fnext.js%2Ftree%2Fcanary%2Fexamples%2Fwith-supabase&project-name=nextjs-with-supabase&repository-name=nextjs-with-supabase&demo-title=nextjs-with-supabase&demo-description=This+starter+configures+Supabase+Auth+to+use+cookies%2C+making+the+user%27s+session+available+throughout+the+entire+Next.js+app+-+Client+Components%2C+Server+Components%2C+Route+Handlers%2C+Server+Actions+and+Middleware.&demo-url=https%3A%2F%2Fdemo-nextjs-with-supabase.vercel.app%2F&external-id=https%3A%2F%2Fgithub.com%2Fvercel%2Fnext.js%2Ftree%2Fcanary%2Fexamples%2Fwith-supabase&demo-image=https%3A%2F%2Fdemo-nextjs-with-supabase.vercel.app%2Fopengraph-image.png)
+## Kjøre lokalt
 
-The above will also clone the Starter kit to your GitHub, you can clone that locally and develop locally.
-
-If you wish to just develop locally and not deploy to Vercel, [follow the steps below](#clone-and-run-locally).
-
-## Clone and run locally
-
-1. You'll first need a Supabase project which can be made [via the Supabase dashboard](https://database.new)
-
-2. Create a Next.js app using the Supabase Starter template npx command
-
-   ```bash
-   npx create-next-app --example with-supabase with-supabase-app
-   ```
-
-   ```bash
-   yarn create next-app --example with-supabase with-supabase-app
-   ```
-
-   ```bash
-   pnpm create next-app --example with-supabase with-supabase-app
-   ```
-
-3. Use `cd` to change into the app's directory
-
-   ```bash
-   cd with-supabase-app
-   ```
-
-4. Rename `.env.example` to `.env.local` and update the following:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=[INSERT SUPABASE PROJECT URL]
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=[INSERT SUPABASE PROJECT API PUBLISHABLE OR ANON KEY]
+```
+npm install
+npm run dev          # http://localhost:3000
 ```
 
-> [!NOTE]
-> This example uses `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, which refers to Supabase's new **publishable** key format.
-> Both legacy **anon** keys and new **publishable** keys can be used with this variable name during the transition period. Supabase's dashboard may show `NEXT_PUBLIC_SUPABASE_ANON_KEY`; its value can be used in this example.
-> See the [full announcement](https://github.com/orgs/supabase/discussions/29260) for more information.
+## Database og migrasjoner
 
-Both `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` can be found in [your Supabase project's API settings](https://supabase.com/dashboard/project/_?showConnect=true)
+Alle skjemaendringer ligger i `supabase/migrations/` og kjøres med Supabase CLI. CLI-en er koblet til dev til vanlig.
 
-5. You can now run the Next.js local development server:
+```
+npx supabase link --project-ref <dev-ref> -p "<db-passord>"
+npx supabase db push --dry-run -p "<db-passord>"   # se hva som kjøres
+npx supabase db push -p "<db-passord>"
+npx supabase gen types typescript --linked --schema public > lib/supabase/database.types.ts
+```
 
-   ```bash
-   npm run dev
-   ```
+Prod: koble CLI-en til prod-ref-en, kjør `--dry-run` og deretter `db push`, og koble tilbake til dev. Migrasjonen kjøres i prod før koden som trenger den deployes (se toppteksten i hver migrasjon).
 
-   The starter kit should now be running on [localhost:3000](http://localhost:3000/).
+## Tester
 
-6. This template comes with the default shadcn/ui style initialized. If you instead want other ui.shadcn styles, delete `components.json` and [re-install shadcn/ui](https://ui.shadcn.com/docs/installation/next)
+- `npm test`: bygger appen og kjører Vitest (enhets-, sikkerhets-, auth- og isolasjonstester). Isolasjonstestene kjører mot dev-prosjektet med Claude mocket og sletter testbrukerne sine selv.
+  - Supabase begrenser registreringer per IP (omtrent 30 per 5 minutter). Vent noen minutter mellom to fulle kjøringer, ellers feiler `beforeAll` med `over_request_rate_limit`.
+  - Testen «the cap holds under parallel submissions» i `tests/isolation/short-answer.test.ts` er kjent som ustabil (se `deferred-work.md`).
+- `npm run test:e2e`: Playwright mot dev, med en falsk Claude-server. Den ekte API-nøkkelen brukes aldri, og kjøringen stopper hvis Supabase-URL-en ikke er dev. Standard er Edge, Firefox og WebKit, men kjerneflyten kjøres bare i Edge. Med `E2E_CORE_ALL_ENGINES=1` kjøres kjerneflyten i alle tre.
+- `npx tsc --noEmit` og `npm run lint`.
 
-> Check out [the docs for Local Development](https://supabase.com/docs/guides/getting-started/local-development) to also run Supabase locally.
+## Kostnads- og kvalitetsrapport
 
-## Feedback and issues
+```
+node --env-file=.env.local scripts/generation-job-report.mjs                                   # dev
+node --env-file=.env.local --env-file=.env.prod.local scripts/generation-job-report.mjs prod   # prod, read-only
+```
 
-Please file feedback and issues over on the [Supabase GitHub org](https://github.com/supabase/supabase/issues/new/choose).
+## Utrulling
 
-## More Supabase examples
-
-- [Next.js Subscription Payments Starter](https://github.com/vercel/nextjs-subscription-payments)
-- [Cookie-based Auth and the Next.js 13 App Router (free course)](https://youtube.com/playlist?list=PL5S4mPUpp4OtMhpnp93EFSo42iQ40XjbF)
-- [Supabase Auth and the Next.js App Router](https://github.com/supabase/supabase/tree/master/examples/auth/nextjs)
+`main` deployes automatisk til Vercel. Miljøvariablene settes i Vercel-prosjektet.
