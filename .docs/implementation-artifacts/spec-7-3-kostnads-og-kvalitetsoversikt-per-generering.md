@@ -2,7 +2,7 @@
 spec: spec-7-3-kostnads-og-kvalitetsoversikt-per-generering
 stories: ["7.3 Kostnads- og kvalitetsoversikt per generering"]
 epic: 7
-status: frozen
+status: done
 baseline_commit: 'd825a08'
 version: v2
 frs: [FR19]
@@ -284,6 +284,7 @@ I AD-7 i `ARCHITECTURE-SPINE.md` står i dag: «Call log … This table is the N
 - 2026-12-03: v2 etter korrekthetsgjennomgangen (K1–K14; U1 åpen): `baseline_commit`, rettighetene sjekket mot dev, `security_invoker`, `bigint`-varighet, tellingen fra databasen (gjenopptak), NULL-betydningen, testene som isolasjonstester, typegenerering, rekkefølgen ved utrulling, miljøvariabler og konvensjonene for frontmatter og seksjoner.
 - 2026-12-03: U1 avgjort (NULL når `grounded_checked_count` er 0, som i v2), og K1–K14 godkjent. v2 er godkjent og frosset (menneskelig godkjenning). Del 1–4 ligger i `<frozen-after-approval>`-blokken; `status: frozen`, `baseline_commit: 'd825a08'`. Sjekksum for blokken (ankret `awk` fra linjen som starter med `<frozen-after-approval` til linjen som starter med `</frozen-after-approval>`, `tr -d '\r' | sha256sum`): `b32036bfc8e6140250de42a804d064df2a96a7340648ae2c007d99627c36c977`.
 - 2026-12-03: H1 (menneskelig beslutning etter review-runde 1). Eksempelet i beslutning 4 er rettet fra `"$SUPABASE_PROD_PROJECT_REF"` til det bokstavelige argumentet `prod`, og brukslinjen viser `[prod | project-ref]`. Grunnen: eksempelet var selve feilen reviewerne fant (E1/B2). Skallet ekspanderer variabelen før node starter, og `--env-file` fyller bare `process.env` inne i node, så uten eksport ble argumentet `""`, og skriptet leste dev i stillhet. Betydningen av beslutning 4 er uendret: dev som standard, eksplisitt argument for prod, alltid `read_only: true` og PROD-advarsel. Ny sjekksum for blokken (samme metode): `423057751536bc03f06c30ac3f283333bd00309619c3de625d8a3972598ec7a7`.
+- 2026-12-03: Story 7.3 lukket. Migrasjonen kjørt mot prod før koden, H2-sjekken i prod er grønn, og merge `6cfcc32` til `main` med grønn Vercel-utrulling. Studenten verifiserte i prod med rapportskriptet (se Verifisering). `status: done`, og sjekksummen er uendret (`423057751536…`).
 
 ## Implementasjonsnotater
 
@@ -404,4 +405,25 @@ I AD-7 i `ARCHITECTURE-SPINE.md` står i dag: «Call log … This table is the N
 
 ## Verifisering
 
-(fylles inn etter utrulling til prod)
+### Automatiske tester og utrulling
+
+- Resultatene etter patch-runden og Pass 2 (se Review Triage Log):
+  - `tsc` og lint er rene;
+  - `npm test` (med bygg) 2139 av 2139 grønne i den samlede kjøringen, også de to filene som tidligere var flaky (V6). Den første samlede kjøringen traff rate-grensen for registrering i Supabase etter de målrettede kjøringene; 6 testbrukere ble slettet fra dev, og omkjøringen 25 minutter senere var helt grønn;
+  - 0 testbrukere igjen på dev.
+- Secrets-scan før commit `2464bd3`: 0 treff mot de faktiske verdiene i `.env.local` og `.env.prod.local`. Ett mønstertreff var et falskt miljøobjekt i enhetstesten (dummy-refer og `"secret-token"`).
+- Utrulling, i rekkefølgen fra oppgave 9 og H2:
+  1. Migrasjonen `20261203120000_generation_job_quality.sql` kjørt mot prod 2026-12-03 (dry-run først: bare denne ene). Prod har 26 migrasjoner og 0 avvik mellom lokal og remote. CLI-en er koblet tilbake til dev.
+  2. Read-only-sjekk i prod (H2, bare katalogdata): begge kolonnene finnes (`integer`, nullbare), alle 4 CHECK-regler finnes, viewet har `security_invoker=true`, og `relacl` er `{postgres=arwdDxtm, service_role=rDxtm}`. `anon` og `authenticated` har ingen tilgang. Samme som på dev.
+  3. Merge `6cfcc32` (`--no-ff`) til `main` og push etter sjekken; Vercel success.
+
+### Prod, rapportskriptet (2026-12-03, kjørt read-only etter studentens eksplisitte ja)
+
+Kommando: `node --env-file=.env.local --env-file=.env.prod.local scripts/generation-job-report.mjs prod`, exit 0.
+
+- Første linjer: `Prosjekt: ffcmvonqpigriblgbdnd` (uten «(dev)») og `Spør PROD — read-only`. Riktig prosjekt og PROD-advarselen vises.
+- Tabellen har 18 jobber, opprettet 2026-11-12 til 2026-12-01, alle `completed`, med 1, 4 eller 5 kall, tokens, USD, varighet og forsøk per jobb.
+- Totallinjen: `18 jobber (0 med kvalitetssjekk lagret). Sum: 186567 input-tokens, 106630 output-tokens, 0.071977 USD.`
+- Alle 18 jobbene er fra før migrasjonen og viser riktig «–» under Sjekket, Flagget og Andel uverifisert (NULL-semantikken fra beslutning 1 og A1, ingen backfill).
+
+**Vurdering (studenten, 2026-12-03):** Story 7.3 er verifisert i prod: riktig prosjekt, PROD-advarselen vises, og NULL-semantikken er riktig for alle 18 jobbene fra før migrasjonen. En ekte jobb etter deploy med tall trengs ikke for å lukke: strukturen er bekreftet i prod (H2-sjekken), og tellingene er dekket av isolasjonstestene (a)–(d2) og den ekte kjøringen mot dev (38 sjekket, 1 flagget).
