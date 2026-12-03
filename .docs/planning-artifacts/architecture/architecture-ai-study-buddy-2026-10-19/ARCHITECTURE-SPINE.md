@@ -149,8 +149,10 @@ Rule: dependencies point downwards only. `lib/` never imports from `features/` o
     - After parsing, code checks the things a schema cannot enforce, such as `source_pages` being within the page range and options counts.
     - Output that fails validation fails the call. It is never partially saved.
   - **Grounding.** Grounding is one pure function, `groundItems(items, pages, language) → {id, status, reason}[]`, in `lib/ai/grounding.ts`, with no database access. The generation grounding step and Q&A both call it.
-  - **Call log.** Every call writes one content-free row to `ai_calls`: `user_id`, `kind` (`generation` | `feedback` | `qa`), `job_id?`, `model`, input/output tokens, prompt-cache write/read tokens, estimated cost and duration. This table is the NFR-8 log and the source for caps and the per-job flagged share (FR-19).
+  - **Call log.** Every call writes one content-free row to `ai_calls`: `user_id`, `kind` (`generation` | `feedback` | `qa`), `job_id?`, `model`, input/output tokens, prompt-cache write/read tokens, estimated cost and duration. This table is the NFR-8 log of cost and tokens and the source for the caps.
     - Generation and feedback write the row with the privileged client (`ctx.db`, AD-3).
+    - The per-job flagged share (FR-19) is not in `ai_calls`. Since Story 7.3, the grounding step stores it on the job row as `generation_jobs.grounded_checked_count` and `grounded_flagged_count`. Both are counted from the job's verified and unverified rows and written in the same UPDATE that appends `grounding` to `steps_done`. They are NULL when grounding did not check the job.
+    - The view `public.generation_job_report` (`security_invoker`; readable only by `service_role` and, through `pg_read_all_data`, the Management API's read-only role; never `anon` or `authenticated`) joins each job with the sums of its `generation` calls. The developer script `scripts/generation-job-report.mjs` reads the view through the Management API (`read_only: true`; dev by default, `prod` as an explicit argument). It is not part of the app.
     - Q&A writes it with the user session, only through two `security definer` functions bound to `auth.uid()`: `reserve_qa_call` and `finish_qa_call` (spec 6, Decision 3). `authenticated` still has only `select` on the table.
   - **Caps.**
     - Caps count days in Europe/Oslo time.
@@ -395,7 +397,7 @@ tests/                  # vitest (unit, isolation) + e2e (playwright)
 | Document Q&A (FR-30–FR-32) | `features/qa`, `lib/ai` | AD-5, AD-7, AD-8, AD-12 |
 | Security and secrets (NFR-2–NFR-4) | `lib/supabase`, environment config | AD-2, AD-3, AD-13, AD-15 |
 | Responsive and accessible UI (NFR-5, NFR-6) | all feature components | Conventions (responsive and accessible UI) |
-| Cost and telemetry (§6.2, NFR-8) | `lib/ai`, `ai_calls` | AD-7 |
+| Cost and telemetry (§6.2, NFR-8, FR-19 flagged share) | `lib/ai`, `ai_calls`, `generation_jobs` grounded counts, `generation_job_report`, `scripts/generation-job-report.mjs` | AD-7 |
 | QA evidence (PD-2) | `tests/` | AD-15 |
 | AI-use log and reflection material (PD-1, PD-3) | `.docs/` (process, not code) | Outside this spine |
 
