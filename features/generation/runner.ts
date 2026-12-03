@@ -342,12 +342,47 @@ async function writeVerdicts(
   return { written, flagged };
 }
 
+/** How many of a job's items grounding has checked, and how many it flagged. */
+export type GroundingCounts = { checked: number; flagged: number };
+
+/**
+ * Story 7.3 (spec 7.3 §5.2): the job's grounded rows, counted in the
+ * database after the verdicts are written: verified + unverified (checked)
+ * and unverified (flagged), over the four tables. Read from the rows, not
+ * summed in memory, so a job resumed after a failed grounding step also
+ * counts the rows an earlier attempt wrote. Rows a student edited before
+ * grounding stay pending and are not counted.
+ */
+async function countGroundedItems(ctx: StepContext): Promise<GroundingCounts> {
+  const { db, ids } = ctx;
+  const countOf = async (table: GroundingTable, status: "verified" | "unverified") => {
+    const { count, error } = await db
+      .from(table)
+      .select("id", { count: "exact", head: true })
+      .eq("generation_job_id", ids.jobId)
+      .eq("user_id", ids.userId)
+      .eq("verification_status", status);
+    if (error) throw new GroundingWriteError(error.code);
+    // Story 7.3 review (E3): a missing count is a failure, never 0; the
+    // counts are written once and could not be corrected afterwards.
+    if (count === null || count === undefined) throw new GroundingWriteError("count_missing");
+    return count;
+  };
+  const verified = await Promise.all(GROUNDING_TABLES.map((table) => countOf(table, "verified")));
+  const unverified = await Promise.all(GROUNDING_TABLES.map((table) => countOf(table, "unverified")));
+  const flagged = unverified.reduce((sum, n) => sum + n, 0);
+  return { checked: verified.reduce((sum, n) => sum + n, 0) + flagged, flagged };
+}
+
 /**
  * Appends "grounding" to steps_done once (it bypasses replace_material,
  * which does this for the other kinds), only while the job is running.
+ * With counts (Story 7.3) the same UPDATE also stores the grounding counts,
+ * so they are written exactly once, together with the step; gated grounding
+ * passes null and the columns stay NULL ("not checked").
  * false: the job is gone or no longer running.
  */
-async function markGroundingDone(ctx: StepContext): Promise<boolean> {
+async function markGroundingDone(ctx: StepContext, counts: GroundingCounts | null): Promise<boolean> {
   const { db, ids } = ctx;
   const current = await db
     .from("generation_jobs")
@@ -359,7 +394,10 @@ async function markGroundingDone(ctx: StepContext): Promise<boolean> {
   if (current.data.steps_done.includes("grounding")) return true;
   const updated = await db
     .from("generation_jobs")
-    .update({ steps_done: [...current.data.steps_done, "grounding"] })
+    .update({
+      steps_done: [...current.data.steps_done, "grounding"],
+      ...(counts ? { grounded_checked_count: counts.checked, grounded_flagged_count: counts.flagged } : {}),
+    })
     .eq("id", ids.jobId)
     .eq("status", "running")
     .select("id");
@@ -374,6 +412,9 @@ async function markGroundingDone(ctx: StepContext): Promise<boolean> {
  * unedited rows are compared with the text of their own source pages and
  * marked verified or unverified. Then steps_done gains "grounding" and the
  * share of flagged items is logged (ids and counts only).
+ * Story 7.3: the counts come from the job's rows after the writes
+ * (countGroundedItems) and are stored on the job in the same UPDATE as the
+ * step; gated grounding stores none.
  */
 async function runGroundingStep(
   ctx: StepContext,
@@ -381,28 +422,27 @@ async function runGroundingStep(
 ): Promise<StepResult> {
   const { ids } = ctx;
   const gated = !canGround(ctx.outputLanguage, document.detectedLanguage);
-  let total = 0;
-  let flagged = 0;
+  let counts: GroundingCounts | null = null;
   try {
     if (!gated) {
       for (const table of GROUNDING_TABLES) {
         const items = await readPendingItems(ctx, table);
         if (items.length === 0) continue;
         const verdicts = groundItems(items, document.pages, ctx.outputLanguage);
-        const result = await writeVerdicts(ctx, table, verdicts);
-        total += result.written;
-        flagged += result.flagged;
+        await writeVerdicts(ctx, table, verdicts);
       }
+      counts = await countGroundedItems(ctx);
     }
-    if (!(await markGroundingDone(ctx))) return { kind: "cancelled" };
+    if (!(await markGroundingDone(ctx, counts))) return { kind: "cancelled" };
   } catch (error) {
     if (!(error instanceof GroundingWriteError)) throw error;
     logEvent("job_save_failed", { ...ids, step: "grounding" });
     return { kind: "failed", reason: REASON_SAVE_FAILED, code: "error" };
   }
-  if (gated) {
+  if (gated || counts === null) {
     logEvent("grounding_skipped_language", ids);
   } else {
+    const { checked: total, flagged } = counts;
     console.info(
       JSON.stringify({
         event: "grounding_flagged_share",

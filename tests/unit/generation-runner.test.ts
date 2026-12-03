@@ -74,6 +74,15 @@ type Answers = {
   editedMeanwhile?: string[];
   /** Story 2.5: rows matched by grounding's steps_done append (default: the job). */
   markDone?: { id: string }[];
+  /**
+   * Story 7.3: the job's rows an earlier attempt already graded, per table.
+   * The pending read does not return them; the grounded counts do.
+   */
+  gradedBefore?: Record<string, { id: string; status: "verified" | "unverified" }[]>;
+  /** Story 7.3: an error for the grounded count of a table. */
+  countError?: { table: string; error: unknown };
+  /** Story 7.3 review (E3): a grounded count that comes back with neither count nor error. */
+  countMissing?: string;
   /** Story 2.5 review: an error for the documents read. */
   documentError?: unknown;
   /** Story 5.1: rows edited after the baseline, per table (the pre-check's head count). */
@@ -86,6 +95,10 @@ type Answers = {
 const isPrecheck = (c: GenCall) => c.head === true && c.filters.some(([m]) => m === "gt");
 
 const MATERIAL_TABLES = ["summary_points", "key_concepts", "flashcards", "questions"];
+
+/** Story 7.3: grounding's count of a job's verified / unverified rows (a head count). */
+const isGroundedCount = (c: GenCall) =>
+  c.head === true && c.filters.some(([m, col]) => m === "eq" && col === "verification_status");
 
 function respond(answers: Answers = {}) {
   const a = {
@@ -116,11 +129,27 @@ function respond(answers: Answers = {}) {
   let finishes = 0;
   let jobReads = 0;
   let grounding = false;
+  // Story 7.3: each material row's verification_status, so the grounded
+  // counts (head counts on verification_status) see what was written.
+  const status = new Map<string, Map<string, string>>();
+  for (const table of MATERIAL_TABLES) {
+    const rows = new Map<string, string>();
+    for (const row of a.material?.[table] ?? []) rows.set(String(row.id), "pending");
+    for (const row of answers.gradedBefore?.[table] ?? []) rows.set(row.id, row.status);
+    status.set(table, rows);
+  }
   return (call: GenCall): GenResponse => {
     if (call.op === "rpc") return { error: a.rpcError };
     if (isPrecheck(call)) {
       if (answers.precheckError) return { error: answers.precheckError };
       return { data: null, count: answers.editedAfter?.[call.table] ?? 0 };
+    }
+    if (MATERIAL_TABLES.includes(call.table) && isGroundedCount(call)) {
+      if (answers.countError?.table === call.table) return { error: answers.countError.error };
+      if (answers.countMissing === call.table) return { data: null, count: null };
+      const wanted = call.filters.find(([m, c]) => m === "eq" && c === "verification_status")?.[2];
+      const rows = [...(status.get(call.table)?.values() ?? [])];
+      return { data: null, count: rows.filter((s) => s === wanted).length };
     }
     if (MATERIAL_TABLES.includes(call.table)) {
       grounding = true;
@@ -133,7 +162,10 @@ function respond(answers: Answers = {}) {
       // a student edited meanwhile.
       const ids = (call.filters.find(([m, c]) => m === "in" && c === "id")?.[2] ?? []) as string[];
       const edited = answers.editedMeanwhile ?? [];
-      return { data: ids.filter((id) => !edited.includes(id)).map((id) => ({ id })) };
+      const matched = ids.filter((id) => !edited.includes(id));
+      const to = (call.values as { verification_status?: string }).verification_status;
+      for (const id of matched) if (to) status.get(call.table)?.set(id, to);
+      return { data: matched.map((id) => ({ id })) };
     }
     if (call.table === "generation_jobs" && call.op === "select") {
       jobReads += 1;
@@ -965,7 +997,7 @@ describe("runJob: grounding step (Story 2.5)", () => {
     expect(firstMaterial).toBeGreaterThan(log.findLastIndex((c) => c.op === "rpc"));
 
     // Reads: only the job's pending, unedited rows, never the answer columns.
-    const reads = log.filter((c) => isMaterial(c) && c.op === "select");
+    const reads = log.filter((c) => isMaterial(c) && c.op === "select" && !isGroundedCount(c));
     expect(reads.map((c) => c.table)).toEqual(MATERIAL_TABLES);
     for (const read of reads) {
       expect(read.filters).toEqual([
@@ -1006,15 +1038,40 @@ describe("runJob: grounding step (Story 2.5)", () => {
       );
     }
 
-    // Its own steps_done append, only on a running job, then completed.
+    // Story 7.3: after the writes, the job's verified and unverified rows are
+    // counted per table in the database (head counts, ids only).
+    const counts = log.filter((c) => isMaterial(c) && isGroundedCount(c));
+    expect(counts.map((c) => [c.table, c.filters.at(-1)?.[2]]).sort()).toEqual(
+      MATERIAL_TABLES.flatMap((t) => [
+        [t, "unverified"],
+        [t, "verified"],
+      ]).sort(),
+    );
+    for (const count of counts) {
+      expect(count.columns).toBe("id");
+      expect(count.filters).toEqual(
+        expect.arrayContaining([
+          ["eq", "generation_job_id", JOB],
+          ["eq", "user_id", USER],
+        ]),
+      );
+      expect(log.indexOf(count)).toBeGreaterThan(log.indexOf(writes.at(-1)!));
+    }
+
+    // Its own steps_done append, only on a running job, then completed; the
+    // same UPDATE stores the grounded counts (Story 7.3).
     const append = log.filter(isStepsDone);
     expect(append).toHaveLength(1);
-    expect(append[0].values).toEqual({ steps_done: ["grounding"] });
+    expect(append[0].values).toEqual({
+      steps_done: ["grounding"],
+      grounded_checked_count: 6,
+      grounded_flagged_count: 2,
+    });
     expect(append[0].filters).toEqual([
       ["eq", "id", JOB],
       ["eq", "status", "running"],
     ]);
-    expect(log.indexOf(append[0])).toBeGreaterThan(log.indexOf(writes.at(-1)!));
+    expect(log.indexOf(append[0])).toBeGreaterThan(log.indexOf(counts.at(-1)!));
     expect(updates(log).at(-1)).toMatchObject({ status: "completed", failure_code: null });
 
     // The flagged share: ids and counts only.
@@ -1035,7 +1092,11 @@ describe("runJob: grounding step (Story 2.5)", () => {
     const { promise, log, gen } = setupFive({ current: { status: "running", steps_done: done } });
     await promise;
     expect(gen).not.toHaveBeenCalled();
-    expect(log.filter(isStepsDone)[0].values).toEqual({ steps_done: [...done, "grounding"] });
+    expect(log.filter(isStepsDone)[0].values).toEqual({
+      steps_done: [...done, "grounding"],
+      grounded_checked_count: 6,
+      grounded_flagged_count: 2,
+    });
     expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
   });
 
@@ -1047,6 +1108,8 @@ describe("runJob: grounding step (Story 2.5)", () => {
     await promise;
     expect(log.some(isMaterial)).toBe(false);
     expect(log.filter(isStepsDone)).toHaveLength(1);
+    // Story 7.3: gated grounding stores no counts (the columns stay NULL).
+    expect(log.filter(isStepsDone)[0].values).toEqual({ steps_done: ["grounding"] });
     expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
     expect(entries().some((e) => e.event === "grounding_flagged_share")).toBe(false);
   });
@@ -1087,6 +1150,11 @@ describe("runJob: grounding step (Story 2.5)", () => {
     await promise;
     expect(log.some((c) => isMaterial(c) && c.op === "update")).toBe(false);
     expect(log.filter(isStepsDone)).toHaveLength(1);
+    // Story 7.3: grounding ran, so 0 of 0 is stored (not NULL).
+    expect(log.filter(isStepsDone)[0].values).toMatchObject({
+      grounded_checked_count: 0,
+      grounded_flagged_count: 0,
+    });
     expect(entries().find((e) => e.event === "grounding_flagged_share")).toMatchObject({
       total: 0,
       flagged: 0,
@@ -1304,9 +1372,17 @@ describe("runJob: grounding step (Story 2.5)", () => {
     const second = setupFive({
       current: { status: "running", steps_done: CLAUDE_DONE },
       material: { flashcards: MATERIAL.flashcards, questions: MATERIAL.questions },
+      // What attempt 1 wrote before the flashcard update failed.
+      gradedBefore: {
+        summary_points: [
+          { id: "s1", status: "verified" },
+          { id: "s2", status: "unverified" },
+        ],
+        key_concepts: [{ id: "k1", status: "verified" }],
+      },
     });
     await second.promise;
-    for (const read of second.log.filter((c) => isMaterial(c) && c.op === "select")) {
+    for (const read of second.log.filter((c) => isMaterial(c) && c.op === "select" && !isGroundedCount(c))) {
       expect(read.filters).toContainEqual(["eq", "verification_status", "pending"]);
     }
     const written = second.log
@@ -1314,7 +1390,62 @@ describe("runJob: grounding step (Story 2.5)", () => {
       .flatMap((c) => c.filters.find(([m]) => m === "in")?.[2] as string[]);
     expect(written).toEqual(["f1", "f2", "q1"]);
     expect(second.log.filter(isStepsDone)).toHaveLength(1);
+    // Story 7.3 (spec 7.3 §5.2, K5): the counts cover the rows attempt 1
+    // graded too (6 checked, 2 flagged), not only the 3 re-graded now.
+    expect(second.log.filter(isStepsDone)[0].values).toMatchObject({
+      grounded_checked_count: 6,
+      grounded_flagged_count: 2,
+    });
+    expect(entries().find((e) => e.event === "grounding_flagged_share")).toMatchObject({
+      total: 6,
+      flagged: 2,
+    });
     expect(updates(second.log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("a count error after the writes → failed with the save reason, steps_done not appended (Story 7.3)", async () => {
+    const { promise, log } = setupFive({ countError: { table: "questions", error: { code: "XX000" } } });
+    await promise;
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_SAVE_FAILED,
+      failure_code: "error",
+    });
+  });
+
+  it("a count with neither count nor error fails the job; it is never stored as 0 (Story 7.3 review, E3)", async () => {
+    const { promise, log } = setupFive({ countMissing: "key_concepts" });
+    await promise;
+    expect(log.some(isStepsDone)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({
+      status: "failed",
+      failure_reason: messages.REASON_SAVE_FAILED,
+      failure_code: "error",
+    });
+  });
+
+  const storesCounts = (c: GenCall) =>
+    c.table === "generation_jobs" &&
+    c.op === "update" &&
+    ("grounded_checked_count" in (c.values as object) || "grounded_flagged_count" in (c.values as object));
+
+  it("grounding not planned: no counts are read or stored, so both stay NULL (Story 7.3 review, V8)", async () => {
+    const { promise, log } = setupFive({ job: { ...FIVE_JOB, planned_steps: CLAUDE_DONE } });
+    await promise;
+    expect(log.some((c) => isMaterial(c) && isGroundedCount(c))).toBe(false);
+    expect(log.some(storesCounts)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("a re-run with grounding already done neither recounts nor overwrites the counts (Story 7.3 review, V8)", async () => {
+    const { promise, log } = setupFive({
+      current: { status: "running", steps_done: [...CLAUDE_DONE, "grounding"] },
+    });
+    await promise;
+    expect(log.some(isMaterial)).toBe(false);
+    expect(log.some(storesCounts)).toBe(false);
+    expect(updates(log).at(-1)).toMatchObject({ status: "completed" });
   });
 });
 

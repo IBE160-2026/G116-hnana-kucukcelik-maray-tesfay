@@ -66,6 +66,13 @@ export type Database = {
             foreignKeyName: "ai_calls_job_owner_fkey"
             columns: ["job_id", "user_id"]
             isOneToOne: false
+            referencedRelation: "generation_job_report"
+            referencedColumns: ["job_id", "user_id"]
+          },
+          {
+            foreignKeyName: "ai_calls_job_owner_fkey"
+            columns: ["job_id", "user_id"]
+            isOneToOne: false
             referencedRelation: "generation_jobs"
             referencedColumns: ["id", "user_id"]
           },
@@ -272,6 +279,13 @@ export type Database = {
             foreignKeyName: "flashcards_job_owner_fkey"
             columns: ["generation_job_id", "user_id"]
             isOneToOne: false
+            referencedRelation: "generation_job_report"
+            referencedColumns: ["job_id", "user_id"]
+          },
+          {
+            foreignKeyName: "flashcards_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
             referencedRelation: "generation_jobs"
             referencedColumns: ["id", "user_id"]
           },
@@ -287,6 +301,8 @@ export type Database = {
           failure_code: string | null
           failure_reason: string | null
           finished_at: string | null
+          grounded_checked_count: number | null
+          grounded_flagged_count: number | null
           heartbeat_at: string
           id: string
           output_language: string
@@ -306,6 +322,8 @@ export type Database = {
           failure_code?: string | null
           failure_reason?: string | null
           finished_at?: string | null
+          grounded_checked_count?: number | null
+          grounded_flagged_count?: number | null
           heartbeat_at?: string
           id?: string
           output_language: string
@@ -324,6 +342,8 @@ export type Database = {
           failure_code?: string | null
           failure_reason?: string | null
           finished_at?: string | null
+          grounded_checked_count?: number | null
+          grounded_flagged_count?: number | null
           heartbeat_at?: string
           id?: string
           output_language?: string
@@ -397,6 +417,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "documents"
             referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "key_concepts_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "generation_job_report"
+            referencedColumns: ["job_id", "user_id"]
           },
           {
             foreignKeyName: "key_concepts_job_owner_fkey"
@@ -583,6 +610,13 @@ export type Database = {
             foreignKeyName: "questions_job_owner_fkey"
             columns: ["generation_job_id", "user_id"]
             isOneToOne: false
+            referencedRelation: "generation_job_report"
+            referencedColumns: ["job_id", "user_id"]
+          },
+          {
+            foreignKeyName: "questions_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
             referencedRelation: "generation_jobs"
             referencedColumns: ["id", "user_id"]
           },
@@ -745,6 +779,13 @@ export type Database = {
             foreignKeyName: "summary_points_job_owner_fkey"
             columns: ["generation_job_id", "user_id"]
             isOneToOne: false
+            referencedRelation: "generation_job_report"
+            referencedColumns: ["job_id", "user_id"]
+          },
+          {
+            foreignKeyName: "summary_points_job_owner_fkey"
+            columns: ["generation_job_id", "user_id"]
+            isOneToOne: false
             referencedRelation: "generation_jobs"
             referencedColumns: ["id", "user_id"]
           },
@@ -752,6 +793,41 @@ export type Database = {
       }
     }
     Views: {
+      generation_job_report: {
+        Row: {
+          cache_creation_input_tokens: number | null
+          cache_read_input_tokens: number | null
+          call_count: number | null
+          conflict_retry_count: number | null
+          cost_estimate_usd: number | null
+          created_at: string | null
+          document_id: string | null
+          failure_code: string | null
+          failure_reason: string | null
+          finished_at: string | null
+          flagged_share: number | null
+          grounded_checked_count: number | null
+          grounded_flagged_count: number | null
+          input_tokens: number | null
+          job_id: string | null
+          output_tokens: number | null
+          retry_count: number | null
+          status: string | null
+          sum_call_duration_ms: number | null
+          user_id: string | null
+          wall_duration_ms: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "generation_jobs_document_owner_fkey"
+            columns: ["document_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       weak_points: {
         Row: {
           answered_at: string | null
