@@ -6,6 +6,7 @@ export type {
   SummariesInput,
   SummariesResult,
   SummaryPointRow,
+  SummaryRepairCode,
 } from "./summaries";
 export type { AiCallContext, AiCallKind, AiUsage, CallLog, DocumentPageText, FinalCall, ReservedCall } from "./call";
 export {

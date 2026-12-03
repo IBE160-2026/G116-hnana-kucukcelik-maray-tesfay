@@ -46,7 +46,18 @@ describe("E2E fixture", () => {
   });
 
   it("summaries pass the schema and validateSummaries (standard)", () => {
-    const rows = validateSummaries(summariesOutputSchema.parse(SUMMARIES_ANSWER), E2E_PAGE_COUNT, "standard");
+    // A drifted fixture must fail here, not be silently repaired.
+    const repairs: Record<string, number> = {};
+    const rows = validateSummaries(
+      summariesOutputSchema.parse(SUMMARIES_ANSWER),
+      E2E_PAGE_COUNT,
+      "standard",
+      "nb",
+      (code) => {
+        repairs[code] = (repairs[code] ?? 0) + 1;
+      },
+    );
+    expect(repairs).toEqual({});
     expect(rows).not.toBeNull();
     expect(rows!.map((row) => row.source_pages)).toEqual([[1], [2], [3]]);
   });

@@ -21,6 +21,8 @@ import {
   pointsRange,
   validateSummaries,
   type SummariesInput,
+  type SummaryPointRow,
+  type SummaryRepairCode,
 } from "@/lib/ai/summaries";
 import type { SummariesOutput } from "@/lib/ai/schemas";
 import { fakeGenerationClient } from "../helpers/fake-generation-client";
@@ -336,11 +338,12 @@ describe("generateSummaries: failures (matrix)", () => {
     });
   });
 
-  it("a page outside the range → invalid_output, nothing returned to save", async () => {
+  it("nothing usable (every page outside its Section) → invalid_output, summaries_rejected", async () => {
     const ai = fakeAi({
       parsed_output: {
         sections: [
-          { title: "A", first_page: 1, last_page: 3, points: points(3, [4]) },
+          { title: "A", first_page: 1, last_page: 2, points: points(3, [3]) },
+          { title: "B", first_page: 3, last_page: 3, points: points(3, [1]) },
         ],
       },
     });
@@ -349,6 +352,56 @@ describe("generateSummaries: failures (matrix)", () => {
     expect(result).toMatchObject({ ok: false, reason: "invalid_output" });
     expect(result).not.toHaveProperty("rows");
     expect(aiCallRows(db)).toHaveLength(1);
+    const events = logs.map((l) => JSON.parse(l)).filter((e) => e.event === "summaries_rejected");
+    expect(events).toHaveLength(1);
+    expect(events[0].repairs).toEqual({
+      source_pages_trimmed: 6,
+      point_no_source_pages: 6,
+      section_empty: 2,
+      no_usable_section: 1,
+    });
+  });
+
+  it("repaired output → success, one summaries_repaired event with codes and counts only", async () => {
+    const ai = fakeAi({
+      parsed_output: {
+        sections: [
+          { title: "Innledning", first_page: 1, last_page: 2, points: points(3, [1, 2]) },
+          { title: "Normalisering", first_page: 2, last_page: 5, points: points(3, [2, 3]) },
+        ],
+      },
+    });
+    const { db, ctx } = context(ai.client);
+    const result = await generateSummaries({ ...INPUT, pageCount: 3 }, ctx);
+    expect(result.ok).toBe(true);
+    expect(aiCallRows(db)[0].values).toMatchObject({ outcome: "success" });
+    const events = logs.map((l) => JSON.parse(l)).filter((e) => e.event.startsWith("summaries_"));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toEqual({
+      event: "summaries_repaired",
+      userId: USER,
+      documentId: DOCUMENT,
+      jobId: JOB,
+      repairs: { range_clamped: 1 },
+    });
+  });
+
+  it("valid output, refusal, max_tokens and parse errors log no summaries event", async () => {
+    const valid = await generateSummaries(INPUT, context(fakeAi({}).client).ctx);
+    expect(valid.ok).toBe(true);
+    for (const reply of [
+      { stop_reason: "refusal", parsed_output: null },
+      { stop_reason: "max_tokens", reject: new AnthropicError("Failed to parse") },
+      { parsed_output: null },
+      { reject: new AnthropicError("Failed to parse structured output") },
+    ] as FakeReply[]) {
+      const ai = fakeAi(reply);
+      const { ctx } = context(ai.client);
+      await generateSummaries(INPUT, ctx);
+    }
+    const events = logs.map((l) => JSON.parse(l).event);
+    expect(events).not.toContain("summaries_repaired");
+    expect(events).not.toContain("summaries_rejected");
   });
 
   it("an ai_calls write error does not throw", async () => {
@@ -376,55 +429,328 @@ describe("validateSummaries", () => {
     pages: number[] = [first],
   ) => ({ title: "Del", first_page: first, last_page: last, points: points(n, pages) });
 
-  it("accepts the target ±50 %", () => {
+  /** Runs validateSummaries and counts the repair codes it reports. */
+  const run = (
+    output: SummariesOutput,
+    pageCount: number,
+    level: "kort" | "standard" | "detaljert",
+    language: "nb" | "en" = "nb",
+  ) => {
+    const repairs: Partial<Record<SummaryRepairCode, number>> = {};
+    const rows = validateSummaries(output, pageCount, level, language, (code) => {
+      repairs[code] = (repairs[code] ?? 0) + 1;
+    });
+    return { rows, repairs };
+  };
+
+  /** The (first, last) range of each kept Section, in order. */
+  const ranges = (rows: SummaryPointRow[] | null) =>
+    [...new Map((rows ?? []).map((r) => [r.section_index, [r.section_first_page, r.section_last_page]])).values()];
+
+  it("pointsRange is the target ±50 %", () => {
     expect(pointsRange("kort")).toEqual({ min: 2, max: 4 });
     expect(pointsRange("standard")).toEqual({ min: 3, max: 9 });
     expect(pointsRange("detaljert")).toEqual({ min: 6, max: 18 });
-    expect(validateSummaries({ sections: [section(1, 2, 3)] }, 2, "standard")).not.toBeNull();
-    expect(validateSummaries({ sections: [section(1, 2, 9)] }, 2, "standard")).not.toBeNull();
   });
 
-  it("rejects too few or too many points", () => {
-    expect(validateSummaries({ sections: [section(1, 2, 2)] }, 2, "standard")).toBeNull();
-    expect(validateSummaries({ sections: [section(1, 2, 10)] }, 2, "standard")).toBeNull();
-    expect(validateSummaries({ sections: [section(1, 2, 0)] }, 2, "kort")).toBeNull();
+  it("valid output: the same rows as before and no repair code", () => {
+    const output: SummariesOutput = {
+      sections: [
+        { title: " Innledning ", first_page: 1, last_page: 1, points: points(3, [1, 1]) },
+        { title: "Normalisering", first_page: 2, last_page: 3, points: points(9, [3, 2, 3]) },
+      ],
+    };
+    const { rows, repairs } = run(output, 3, "standard");
+    expect(repairs).toEqual({});
+    expect(rows).toHaveLength(12);
+    expect(rows?.[0]).toEqual({
+      section_index: 0,
+      section_title: "Innledning",
+      section_first_page: 1,
+      section_last_page: 1,
+      point_index: 0,
+      text: "Punkt 1",
+      source_pages: [1],
+    });
+    expect(rows?.[11]).toEqual({
+      section_index: 1,
+      section_title: "Normalisering",
+      section_first_page: 2,
+      section_last_page: 3,
+      point_index: 8,
+      text: "Punkt 9",
+      source_pages: [2, 3],
+    });
   });
 
-  it("rejects no Sections", () => {
-    expect(validateSummaries({ sections: [] }, 2, "standard")).toBeNull();
+  it("#49: six Sections all on page 1 are kept, with no overlap repair", () => {
+    const output: SummariesOutput = {
+      sections: Array.from({ length: 6 }, () => section(1, 1, 2, [1])),
+    };
+    const { rows, repairs } = run(output, 1, "kort");
+    expect(repairs).toEqual({});
+    expect(ranges(rows)).toEqual(Array.from({ length: 6 }, () => [1, 1]));
+    expect(rows).toHaveLength(12);
   });
 
-  it("rejects a Section range outside 1..page_count or reversed", () => {
-    expect(validateSummaries({ sections: [section(0, 1)] }, 3, "standard")).toBeNull();
-    expect(validateSummaries({ sections: [section(2, 4, 6, [2])] }, 3, "standard")).toBeNull();
-    expect(validateSummaries({ sections: [section(3, 2, 6, [3])] }, 3, "standard")).toBeNull();
-  });
-
-  it("rejects overlapping or out-of-order Sections", () => {
-    expect(
-      validateSummaries({ sections: [section(1, 2), section(2, 3, 6, [3])] }, 3, "standard"),
-    ).toBeNull();
-    expect(
-      validateSummaries({ sections: [section(3, 3), section(1, 2)] }, 3, "standard"),
-    ).toBeNull();
-  });
-
-  it("rejects empty source_pages and pages outside the Section", () => {
-    expect(
-      validateSummaries({ sections: [section(1, 2, 6, [])] }, 3, "standard"),
-    ).toBeNull();
-    expect(
-      validateSummaries({ sections: [section(1, 2, 6, [3])] }, 3, "standard"),
-    ).toBeNull();
-  });
-
-  it("sorts and de-duplicates source_pages", () => {
-    const rows = validateSummaries(
-      { sections: [section(1, 3, 3, [3, 1, 3])] },
+  it("a Section may start on the page where the previous one ends", () => {
+    const { rows, repairs } = run(
+      { sections: [section(1, 2, 3, [1, 2]), section(2, 3, 3, [2, 3])] },
       3,
+      "standard",
+    );
+    expect(repairs).toEqual({});
+    expect(ranges(rows)).toEqual([[1, 2], [2, 3]]);
+  });
+
+  it("#16: too few points (2 for standard) are accepted", () => {
+    const { rows, repairs } = run({ sections: [section(1, 2, 2)] }, 2, "standard");
+    expect(rows).toHaveLength(2);
+    expect(repairs).toEqual({ points_below_min: 1 });
+  });
+
+  it("too many points: the first max are kept", () => {
+    const output = { sections: [section(1, 2, 12)] };
+    const { rows, repairs } = run(output, 2, "standard");
+    expect(rows).toHaveLength(9);
+    expect(rows?.map((r) => r.text)).toEqual(points(9, [1]).map((p) => p.text));
+    expect(repairs).toEqual({ points_truncated: 1 });
+  });
+
+  it("clamps a range into 1..page_count, once per Section", () => {
+    const { rows, repairs } = run(
+      { sections: [section(0, 1, 3, [1]), section(2, 40, 3, [2, 30])] },
+      30,
+      "standard",
+    );
+    expect(ranges(rows)).toEqual([[1, 1], [2, 30]]);
+    expect(repairs).toEqual({ range_clamped: 2 });
+  });
+
+  it("a last_page of 40 in a 30-page Document is clamped to 30", () => {
+    const { rows, repairs } = run({ sections: [section(28, 40, 3, [29])] }, 30, "standard");
+    expect(ranges(rows)).toEqual([[28, 30]]);
+    expect(repairs).toEqual({ range_clamped: 1 });
+  });
+
+  it("clamps, then swaps: (5, 0) in a 3-page Document → (1, 3)", () => {
+    const { rows, repairs } = run({ sections: [section(5, 0, 3, [1])] }, 3, "standard");
+    expect(ranges(rows)).toEqual([[1, 3]]);
+    expect(repairs).toEqual({ range_clamped: 1, range_reversed: 1 });
+  });
+
+  it("the sort breaks a first_page tie on last_page", () => {
+    const { rows, repairs } = run(
+      { sections: [section(1, 3, 3, [1]), section(1, 1, 3, [1])] },
+      3,
+      "standard",
+    );
+    expect(ranges(rows)).toEqual([[1, 1], [1, 3]]);
+    expect(repairs).toEqual({ sections_reordered: 1 });
+  });
+
+  it("truncates to max after the drops", () => {
+    const output: SummariesOutput = {
+      sections: [
+        {
+          title: "Del",
+          first_page: 1,
+          last_page: 2,
+          points: [
+            { text: " ", source_pages: [1] },
+            { text: "Utenfor", source_pages: [3] },
+            ...points(10, [1]),
+          ],
+        },
+      ],
+    };
+    const { rows, repairs } = run(output, 3, "standard");
+    expect(rows).toHaveLength(9);
+    expect(rows?.map((r) => r.text)).toEqual(points(9, [1]).map((p) => p.text));
+    expect(repairs).toEqual({
+      point_empty: 1,
+      source_pages_trimmed: 1,
+      point_no_source_pages: 1,
+      points_truncated: 1,
+    });
+  });
+
+  it("swaps a reversed range", () => {
+    const { rows, repairs } = run({ sections: [section(3, 2, 3, [2, 3])] }, 3, "standard");
+    expect(ranges(rows)).toEqual([[2, 3]]);
+    expect(repairs).toEqual({ range_reversed: 1 });
+  });
+
+  it("sorts out-of-order Sections by range", () => {
+    const output: SummariesOutput = {
+      sections: [
+        { ...section(3, 3, 3, [3]), title: "Tre" },
+        { ...section(1, 2, 3, [1]), title: "En" },
+      ],
+    };
+    const { rows, repairs } = run(output, 3, "standard");
+    expect(ranges(rows)).toEqual([[1, 2], [3, 3]]);
+    expect(rows?.[0].section_title).toBe("En");
+    expect(repairs).toEqual({ sections_reordered: 1 });
+  });
+
+  it("the sort is stable for equal ranges", () => {
+    const output: SummariesOutput = {
+      sections: [
+        { ...section(1, 1, 2, [1]), title: "A" },
+        { ...section(1, 1, 2, [1]), title: "B" },
+      ],
+    };
+    const { rows, repairs } = run(output, 1, "kort");
+    expect([...new Set(rows?.map((r) => r.section_title))]).toEqual(["A", "B"]);
+    expect(repairs).toEqual({});
+  });
+
+  it("real overlap: (1–3), (2–5) → (1–3), (3–5); page 2 is trimmed from the second", () => {
+    const output: SummariesOutput = {
+      sections: [section(1, 3, 3, [1]), section(2, 5, 3, [2, 4])],
+    };
+    const { rows, repairs } = run(output, 5, "standard");
+    expect(ranges(rows)).toEqual([[1, 3], [3, 5]]);
+    expect(rows?.filter((r) => r.section_index === 1).map((r) => r.source_pages)).toEqual([
+      [4],
+      [4],
+      [4],
+    ]);
+    expect(repairs).toEqual({ overlap_clamped: 1, source_pages_trimmed: 3 });
+  });
+
+  it("an overlap inside the previous range is clipped to its last page", () => {
+    const { rows, repairs } = run(
+      { sections: [section(1, 5, 3, [1]), section(2, 3, 3, [2, 5])] },
+      5,
+      "standard",
+    );
+    expect(ranges(rows)).toEqual([[1, 5], [5, 5]]);
+    expect(repairs).toEqual({ overlap_clamped: 1, source_pages_trimmed: 3 });
+  });
+
+  it("a dropped Section never affects the next one", () => {
+    const output: SummariesOutput = {
+      sections: [
+        section(1, 1, 3, [1]),
+        section(1, 4, 3, [9]), // no usable point: dropped
+        section(2, 3, 3, [2]),
+      ],
+    };
+    const { rows, repairs } = run(output, 4, "standard");
+    // The third Section is compared with the first (last page 1), not the dropped one.
+    expect(ranges(rows)).toEqual([[1, 1], [2, 3]]);
+    expect(repairs).toEqual({
+      source_pages_trimmed: 3,
+      point_no_source_pages: 3,
+      section_empty: 1,
+    });
+  });
+
+  it("drops empty points and points with no page inside the Section", () => {
+    const output: SummariesOutput = {
+      sections: [
+        {
+          title: "Del",
+          first_page: 1,
+          last_page: 2,
+          points: [
+            { text: "   ", source_pages: [1] },
+            { text: "Ingen sider", source_pages: [] },
+            { text: "Utenfor", source_pages: [3] },
+            { text: " Delvis ", source_pages: [3, 2, 2] },
+            { text: "Inne", source_pages: [1] },
+            { text: "Også inne", source_pages: [2, 1] },
+          ],
+        },
+      ],
+    };
+    const { rows, repairs } = run(output, 3, "standard");
+    expect(rows?.map((r) => [r.text, r.source_pages])).toEqual([
+      ["Delvis", [2]],
+      ["Inne", [1]],
+      ["Også inne", [1, 2]],
+    ]);
+    expect(rows?.map((r) => r.point_index)).toEqual([0, 1, 2]);
+    expect(repairs).toEqual({
+      point_empty: 1,
+      point_no_source_pages: 2,
+      source_pages_trimmed: 2,
+    });
+  });
+
+  it("a Section with no points left is dropped", () => {
+    const { rows, repairs } = run(
+      { sections: [section(1, 1, 3, [1]), section(2, 2, 0)] },
+      2,
       "kort",
     );
-    expect(rows?.[0].source_pages).toEqual([1, 3]);
+    expect(ranges(rows)).toEqual([[1, 1]]);
+    expect(repairs).toEqual({ section_empty: 1 });
+  });
+
+  it("an empty title gets a fallback in the Output Language", () => {
+    const blank = (first: number, last: number) => ({ ...section(first, last, 2, [first]), title: "  " });
+    const nb = run({ sections: [blank(1, 1), blank(2, 3)] }, 3, "kort", "nb");
+    expect([...new Set(nb.rows?.map((r) => r.section_title))]).toEqual(["Side 1", "Side 2–3"]);
+    expect(nb.repairs).toEqual({ title_fallback: 2 });
+    const en = run({ sections: [blank(1, 1), blank(2, 3)] }, 3, "kort", "en");
+    expect([...new Set(en.rows?.map((r) => r.section_title))]).toEqual(["Page 1", "Pages 2–3"]);
+    // The fallback uses the repaired range.
+    const clipped = run(
+      { sections: [section(1, 3, 2, [1]), { ...section(2, 5, 2, [4]), title: "" }] },
+      5,
+      "kort",
+      "en",
+    );
+    expect(clipped.rows?.at(-1)?.section_title).toBe("Pages 3–5");
+  });
+
+  it("renumbers section_index and point_index contiguously over what was kept", () => {
+    const output: SummariesOutput = {
+      sections: [
+        section(1, 1, 0),
+        {
+          title: "B",
+          first_page: 2,
+          last_page: 2,
+          points: [
+            { text: "", source_pages: [2] },
+            { text: "x", source_pages: [2] },
+            { text: "y", source_pages: [2] },
+          ],
+        },
+        section(3, 3, 2, [3]),
+      ],
+    };
+    const { rows } = run(output, 3, "kort");
+    expect(rows?.map((r) => [r.section_index, r.point_index])).toEqual([
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ]);
+  });
+
+  it("nothing usable → null with no_usable_section once", () => {
+    const { rows, repairs } = run({ sections: [section(1, 2, 3, [3])] }, 3, "standard");
+    expect(rows).toBeNull();
+    expect(repairs).toEqual({
+      source_pages_trimmed: 3,
+      point_no_source_pages: 3,
+      section_empty: 1,
+      no_usable_section: 1,
+    });
+    expect(run({ sections: [] }, 2, "standard")).toEqual({
+      rows: null,
+      repairs: { no_usable_section: 1 },
+    });
+  });
+
+  it("works without a report callback or language", () => {
+    expect(validateSummaries({ sections: [section(1, 2, 2)] }, 2, "standard")).toHaveLength(2);
+    expect(validateSummaries({ sections: [] }, 2, "standard")).toBeNull();
   });
 });
 
@@ -446,6 +772,14 @@ describe("prompt framing", () => {
     expect(system).toContain("between 3 and 9");
     expect(system).toContain("English");
     expect(buildSystemPrompt("kort", "nb")).toContain("Norwegian Bokmål");
+  });
+
+  it("the system prompt allows a shared boundary page between Sections", () => {
+    const system = buildSystemPrompt("standard", "nb");
+    expect(system).toContain(
+      "A Section may start on the page where the previous one ends (a new heading mid-page), and several Sections may share one page",
+    );
+    expect(system).toContain("between 3 and 9 summary points (aim for 6)");
   });
 
   it("sends the system prompt and the block as the only user message", async () => {
@@ -470,18 +804,46 @@ describe("logs", () => {
       { reject: new AuthenticationError(401, { type: "error" }, `key ${SECRET}`, headers()) },
       { parsed_output: null },
       { stop_reason: "refusal", reject: new AnthropicError("x") },
+      // Repaired: a reversed, out-of-range Section with a secret title.
+      {
+        parsed_output: {
+          sections: [
+            { title: "Hemmelig tittel", first_page: 7, last_page: 2, points: points(9, [2, 9]) },
+          ],
+        },
+      },
+      // Rejected: nothing usable.
+      {
+        parsed_output: {
+          sections: [{ title: "Hemmelig tittel", first_page: 1, last_page: 1, points: points(3, [3]) }],
+        },
+      },
     ] as FakeReply[]) {
       const ai = fakeAi(reply);
       const { ctx } = context(ai.client);
       await generateSummaries(INPUT, ctx);
     }
     expect(logs.length).toBeGreaterThan(0);
+    const events = logs.map((l) => JSON.parse(l).event);
+    expect(events).toContain("summaries_repaired");
+    expect(events).toContain("summaries_rejected");
     for (const line of logs) {
       expect(line).not.toContain(SECRET);
       expect(line).not.toContain(PAGE_TEXT);
       expect(line).not.toContain("Punkt 1");
+      expect(line).not.toContain("Hemmelig tittel");
       const parsed = JSON.parse(line);
       expect(parsed).toMatchObject({ userId: USER, documentId: DOCUMENT, jobId: JOB });
+      if (String(parsed.event).startsWith("summaries_")) {
+        // Only the ids, the event and repair codes with counts.
+        expect(Object.keys(parsed).sort()).toEqual(
+          ["documentId", "event", "jobId", "repairs", "userId"],
+        );
+        for (const [code, count] of Object.entries(parsed.repairs)) {
+          expect(code).toMatch(/^[a-z_]+$/);
+          expect(Number.isInteger(count)).toBe(true);
+        }
+      }
     }
   });
 
