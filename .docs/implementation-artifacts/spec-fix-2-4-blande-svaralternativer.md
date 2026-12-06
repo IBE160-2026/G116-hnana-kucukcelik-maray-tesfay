@@ -181,3 +181,24 @@ Pass 2 outcome: #20/#21 patched. A new test, "the production path shuffles with 
 - `npx tsc --noEmit`, `npm run lint` -- expected: 0 errors.
 - `npm test` (from PowerShell) -- expected: all pass apart from the known flakes.
 - `npm run test:e2e` -- expected: unchanged results.
+
+### Prod (verified 2026-12-06)
+
+The student tested the fix manually in prod. At first the correct answer seemed to land on the last option suspiciously often. With the student's explicit approval, a read-only count was then run against real prod data: Management API with `read_only: true`, counts and timestamps only, no content. Multiple-choice questions were split on `created_at` against the push of merge commit `2081c97` (2026-12-06 15:00:57 UTC). No question had been edited by the user.
+
+| Group | Jobs | Positions 0/1/2/3 | n | Chi-square (df 3) |
+|---|---|---|---|---|
+| Before the fix | 14 | 49/19/10/2 | 80 | 63.3 (strongly skewed towards 0) |
+| After the fix | 2 | 3/2/3/8 | 16 | 5.50 (p ≈ 0.14, not significant) |
+
+- Combined with the dev acceptance run (11/11/9/6), the shuffled data come to 14/13/12/14 (n = 53), which is close to uniform.
+- The apparent skew came from one job with 5 of 7 answers at one position (about 5 % chance under a uniform shuffle when any position may stand out).
+- The code review found no defect:
+  - `shuffleOptions` is a correct Fisher–Yates using unseeded `Math.random`.
+  - Nothing sorts or reverses the options.
+  - `replace_material` stores them in order.
+  - The UI renders them in stored order.
+
+Conclusion: the fix works, there is no code defect, and the observation was noise in a small sample. A new read-only count at about 60 or more post-fix questions can be run later if wanted; it is not planned.
+
+No migration was needed. The fix reached prod with the Vercel deploy of merge commit `2081c97`.
