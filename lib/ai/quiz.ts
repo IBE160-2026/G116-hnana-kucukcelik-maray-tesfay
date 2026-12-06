@@ -30,6 +30,9 @@ import {
 // distinct options, correct_option 0–3 and an explanation, short answer
 // with a model answer, and no two questions with the same text (case and
 // whitespace ignored). Any violation fails the call; nothing is saved.
+// Once the output is accepted, each multiple-choice question's four options
+// are shuffled (Fisher–Yates) and correct_option follows the correct text,
+// so the model does not decide where the right answer sits (fix 2.4).
 // Detail Level does not apply.
 
 export type QuizInput = {
@@ -102,10 +105,41 @@ export function optionsDistinct(options: readonly string[]): boolean {
 }
 
 /**
- * The checks a schema cannot express. Returns the rows to save, or null if
- * any rule is broken (then nothing is saved).
+ * Shuffles the options with Fisher–Yates (every permutation equally likely
+ * for a uniform `random` in [0, 1)) and returns the new order with
+ * correct_option moved to where the correct option's text ended up. Calls
+ * `random` options.length − 1 times (i = n−1 down to 1). Does not mutate
+ * the input.
  */
-export function validateQuiz(output: QuizOutput, pageCount: number): QuestionRow[] | null {
+export function shuffleOptions(
+  options: readonly string[],
+  correct: number,
+  random: () => number,
+): { options: string[]; correct_option: number } {
+  const order = options.map((_, index) => index);
+  for (let i = order.length - 1; i >= 1; i--) {
+    // min() guards a random() that returns 1.
+    const j = Math.min(i, Math.floor(random() * (i + 1)));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return {
+    options: order.map((index) => options[index]),
+    correct_option: order.indexOf(correct),
+  };
+}
+
+/**
+ * The checks a schema cannot express. Returns the rows to save, or null if
+ * any rule is broken (then nothing is saved). Every check runs on the
+ * model's order; only an accepted output has its multiple-choice options
+ * shuffled (shuffleOptions, 3 `random` calls per multiple-choice row in
+ * position order), so a rejected output never calls `random`.
+ */
+export function validateQuiz(
+  output: QuizOutput,
+  pageCount: number,
+  random: () => number = Math.random,
+): QuestionRow[] | null {
   const items = output.questions;
   const { low, high } = questionRange(pageCount);
   if (items.length < low || items.length > high) return null;
@@ -162,7 +196,11 @@ export function validateQuiz(output: QuizOutput, pageCount: number): QuestionRow
       });
     }
   }
-  return rows;
+  return rows.map((row) =>
+    row.type === "multiple_choice" && row.options !== null && row.correct_option !== null
+      ? { ...row, ...shuffleOptions(row.options, row.correct_option, random) }
+      : row,
+  );
 }
 
 export function buildQuizPrompt(pageCount: number, outputLanguage: OutputLanguage): string {
@@ -174,7 +212,7 @@ export function buildQuizPrompt(pageCount: number, outputLanguage: OutputLanguag
     "",
     `1. Write between ${low} and ${high} questions that cover the document's most important content. Write at least ${low} and at most ${high} questions; any other number is rejected.`,
     `2. About ${MC_SHARE_TARGET_PERCENT} % of the questions are multiple_choice and the rest short_answer. The multiple_choice share must be between ${MC_SHARE_MIN_PERCENT} % and ${MC_SHARE_MAX_PERCENT} % of all questions, or the quiz is rejected.`,
-    `3. A multiple_choice question has exactly ${OPTION_COUNT} options: one correct answer and ${OPTION_COUNT - 1} plausible but wrong distractors, all different from each other. correct_option is the 0-based index (0 to ${OPTION_COUNT - 1}) of the correct option. explanation says briefly why that option is correct.`,
+    `3. A multiple_choice question has exactly ${OPTION_COUNT} options: one correct answer and ${OPTION_COUNT - 1} plausible but wrong distractors, all different from each other. correct_option is the 0-based index (0 to ${OPTION_COUNT - 1}) of the correct option. explanation says briefly why that option is correct. The options are shuffled afterwards, so the explanation must never refer to an option by letter or position, in any language (for example "option A" or "the first option", "alternativ A" or "det første alternativet"); it names the correct content instead. No option may refer to other options, in any language (for example "all of the above", "none of the above" or "both A and B", "alle de ovennevnte" or "ingen av de ovennevnte").`,
     "4. A short_answer question has a model_answer: a short, self-contained answer a student's own answer can be compared with.",
     "5. Every question is different; do not ask the same question twice.",
     `   Limits: each question at most ${QUESTION_MAX} characters; each option at most ${OPTION_MAX} characters; each explanation at most ${EXPLANATION_MAX} characters; each model_answer at most ${MODEL_ANSWER_MAX} characters. Output that breaks a limit is rejected.`,

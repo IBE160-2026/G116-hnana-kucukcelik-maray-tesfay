@@ -376,7 +376,6 @@ describe("generation: owner (positive control)", () => {
       position: 0,
       type: "multiple_choice",
       question: "Flervalg 1?",
-      options: ["A0", "B0", "C0", "D0"],
       source_pages: [1],
       user_id: userA.id,
       document_id: documentA,
@@ -385,6 +384,8 @@ describe("generation: owner (positive control)", () => {
       unverified_reason: "Innholdet samsvarer ikke tydelig med teksten på side 1.",
       edited_by_user: false,
     });
+    // The owner still reads the (shuffled) options through the safe columns.
+    expect([...(questions?.[0].options ?? [])].sort()).toEqual(["A0", "B0", "C0", "D0"]);
     expect(questions?.[9]).toMatchObject({
       position: 9,
       type: "short_answer",
@@ -395,17 +396,23 @@ describe("generation: owner (positive control)", () => {
     // The answers are stored (only the service role can read them).
     const answers = await testAdminClient()
       .from("questions")
-      .select("position, correct_option, explanation, model_answer")
+      .select("position, options, correct_option, explanation, model_answer")
       .eq("document_id", documentA)
       .order("position");
-    expect(answers.data?.[0]).toEqual({
+    // Fix 2.4: the options are shuffled after validation, so assert content:
+    // the same four texts, and correct_option points at the reply's correct
+    // option (index 0, "A0").
+    const first = answers.data?.[0];
+    expect(first).toMatchObject({
       position: 0,
-      correct_option: 0,
       explanation: "Forklaring 1.",
       model_answer: null,
     });
+    expect([...(first?.options ?? [])].sort()).toEqual(["A0", "B0", "C0", "D0"]);
+    expect(first?.options?.[first.correct_option ?? -1]).toBe("A0");
     expect(answers.data?.[9]).toEqual({
       position: 9,
+      options: null,
       correct_option: null,
       explanation: null,
       model_answer: "Modellsvar 10.",
