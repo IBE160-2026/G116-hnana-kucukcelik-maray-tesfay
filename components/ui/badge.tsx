@@ -13,7 +13,9 @@ const badgeVariants = cva(
         secondary:
           "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
         destructive:
-          "border-transparent bg-destructive text-destructive-foreground shadow hover:bg-destructive/80",
+          // No hover style: the red status badges are not interactive, and
+          // bg-destructive/80 dropped the text to 4.00:1 (below 4.5:1).
+          "border-transparent bg-destructive text-destructive-foreground shadow",
         outline: "text-foreground",
       },
     },

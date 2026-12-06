@@ -6,9 +6,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { QaSessionReset } from "@/features/qa";
 import "./globals.css";
 
-const defaultUrl = process.env.VERCEL_URL
-  ? `https://${process.env.VERCEL_URL}`
-  : "http://localhost:3000";
+// Production uses the stable production domain; previews fall back to their
+// per-deploy URL, local development to localhost.
+const productionHost =
+  process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL : undefined;
+const host = productionHost || process.env.VERCEL_URL;
+const defaultUrl = host ? `https://${host}` : "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
