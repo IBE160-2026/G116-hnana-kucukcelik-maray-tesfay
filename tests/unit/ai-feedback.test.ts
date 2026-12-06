@@ -193,6 +193,12 @@ describe("evaluateShortAnswer: the blocks and the prompt (Decision 9, I/O 28)", 
     expect(buildFeedbackPrompt("nb")).toMatch(/feedback in Norwegian Bokmål/);
     expect(buildFeedbackPrompt("en")).toMatch(/feedback in English/);
   });
+
+  it("the feedback must not open with a verdict word, in any language (polish 2026-12-06)", () => {
+    const prompt = buildFeedbackPrompt("nb");
+    expect(prompt).toMatch(/do not open the feedback with a verdict word, in any language/);
+    expect(prompt).toContain('"Riktig."');
+  });
 });
 
 describe("evaluateShortAnswer: failures store nothing but one ai_calls row (I/O 14)", () => {
