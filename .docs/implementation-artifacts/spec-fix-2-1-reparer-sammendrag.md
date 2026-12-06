@@ -184,3 +184,11 @@ Pass 2 (2026-12-03, all three layers on the patched diff). VG: no gaps. EC: no f
 - `npx tsc --noEmit`, `npm run lint` -- expected: 0 errors.
 - `npm test` (from PowerShell) -- expected: all pass apart from the known flakes.
 - `npm run test:e2e` -- expected: unchanged results, since the summaries fixture is still valid.
+
+### Prod (verified 2026-12-06)
+
+The student verified the fix in prod personally:
+- They generated summaries for a real course PDF in prod. The job completed without errors.
+- The summary points showed the correct source page and verification status.
+
+No migration was needed. The fix reached prod with the Vercel deploy of merge commit `56bf85794c8b2c24b48f0b525a4c837a08788ae2`.
