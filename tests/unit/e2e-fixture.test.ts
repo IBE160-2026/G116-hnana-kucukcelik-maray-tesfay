@@ -72,7 +72,7 @@ describe("E2E fixture", () => {
     expect(rows?.map((row) => row.source_pages)).toEqual([[1], [2], [3], [3], [1]]);
   });
 
-  it("the quiz passes the schema and validateQuiz: multiple choice at 0 (correct 0), exactly one short answer", () => {
+  it("the quiz passes the schema and validateQuiz: multiple choice at 0 (correct by text), exactly one short answer", () => {
     const rows = validateQuiz(quizOutputSchema.parse(QUIZ_ANSWER), E2E_PAGE_COUNT);
     expect(rows).not.toBeNull();
     expect(rows).toHaveLength(5);
@@ -80,10 +80,12 @@ describe("E2E fixture", () => {
       position: 0,
       type: "multiple_choice",
       question: E2E_FIRST_QUESTION,
-      options: [...E2E_FIRST_OPTIONS],
-      correct_option: 0,
       source_pages: [1],
     });
+    // The options are shuffled after validation (fix 2.4): same set, and the
+    // stored correct_option still points at the fixture's correct text.
+    expect([...rows![0].options!].sort()).toEqual([...E2E_FIRST_OPTIONS].sort());
+    expect(rows![0].options![rows![0].correct_option!]).toBe(E2E_FIRST_OPTIONS[E2E_CORRECT_OPTION]);
     expect(E2E_CORRECT_OPTION).toBe(0);
     expect(E2E_WRONG_OPTION).toBe(1);
     expect(rows!.filter((row) => row.type === "short_answer")).toHaveLength(1);
