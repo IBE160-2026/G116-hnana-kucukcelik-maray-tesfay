@@ -194,3 +194,52 @@ test("ask, open a source, follow up; the session ends when the Document is left"
   }
   expect(pageErrors).toEqual([]);
 });
+
+// Story 6 review E9c (polish 2026-12-06): on a phone the source view is a
+// full-screen Sheet. An Answer that arrives while it is open must not move
+// focus to the Textarea behind it; closing the Sheet returns focus to the
+// chip that opened it, as everywhere else.
+test("mobile: an Answer that arrives while the source Sheet is open leaves focus in the Sheet", async ({ page }) => {
+  const s = seed!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await logIn(page, s);
+  await page.goto(`/documents/${s.docA}`);
+  await openQa(page, s.docA);
+  // WebKit: a question typed before hydration is wiped by it ("Skriv et
+  // spørsmål først."); wait until the page has settled.
+  await page.waitForLoadState("networkidle").catch(() => {});
+
+  await ask(page, "Hva handler side 1 om?");
+  const answers = conversation(page).locator("[data-qa-answer]");
+  await expect(answers.first()).toHaveAttribute("data-qa-answer", "verified", { timeout: 30_000 });
+
+  // Hold the next question's Server Action back, so the Sheet can be opened
+  // while the Answer is on its way.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/documents/${s.docA}/spor-dokumentet`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await held;
+    await route.continue();
+  });
+
+  await ask(page, "Forklar det enklere.");
+  await expect(qa(page).getByText("Leter i dokumentet …")).toBeVisible();
+  const chip = answers.first().getByRole("button", { name: /^s\. 1/ });
+  await chip.click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: /Side 1 av \d+/ })).toBeVisible();
+
+  release();
+  // The modal Sheet marks the page behind it aria-hidden, so the list is
+  // found by CSS here, not by role.
+  await expect(page.locator("main:visible [data-qa-answer]")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByText("Leter i dokumentet …")).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(page.getByLabel("Ditt spørsmål")).not.toBeFocused();
+
+  await page.unroute(`**/documents/${s.docA}/spor-dokumentet`);
+  await sheet.getByRole("button", { name: "Lukk" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(chip).toBeFocused();
+});

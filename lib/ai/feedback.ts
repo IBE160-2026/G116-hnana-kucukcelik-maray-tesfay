@@ -120,7 +120,7 @@ export function buildFeedbackPrompt(outputLanguage: OutputLanguage): string {
     "",
     "1. Compare the student's answer with the model answer and the source pages. Judge the meaning, not the wording, spelling or length.",
     "2. verdict is correct when the answer has the essential content of the model answer, partly_correct when it has some of it but misses or gets wrong an essential part, and incorrect when it is wrong, irrelevant or empty of content.",
-    `3. feedback is short (one to three sentences, at most ${FEEDBACK_MAX} characters), addressed to the student: say what was right and what was missing or wrong. Do not quote the model answer in full.`,
+    `3. feedback is short (one to three sentences, at most ${FEEDBACK_MAX} characters), addressed to the student: say what was right and what was missing or wrong. Do not quote the model answer in full. The verdict is already shown above the feedback, so do not open the feedback with a verdict word, in any language (for example "Riktig.", "Korrekt.", "Delvis riktig." or "Feil.").`,
     "4. Use only the source pages and the model answer; add no outside facts. A page that ends with \"[… truncated]\" was shortened; judge from the text given.",
     "",
     `Write the feedback in ${LANGUAGE_NAME[outputLanguage]}, whatever language the document or the answer is in.`,

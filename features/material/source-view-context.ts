@@ -44,3 +44,12 @@ export function useSourceView(): SourceViewControls | null {
 
 /** Marks the source view's own DOM (desktop layer and mobile Sheet). */
 export const SOURCE_VIEW_ATTRIBUTE = "data-source-view";
+
+/**
+ * True while a source view is open on the page (its DOM exists only then).
+ * Code that would move focus on its own (Document Q&A after an Answer)
+ * checks this first, so it never pulls focus out from under the view.
+ */
+export function isSourceViewOpen(): boolean {
+  return typeof document !== "undefined" && document.querySelector(`[${SOURCE_VIEW_ATTRIBUTE}]`) !== null;
+}

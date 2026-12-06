@@ -3,7 +3,13 @@
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ItemSourceChip, UnverifiedReason, VerificationBadge, itemCardClass } from "@/features/material";
+import {
+  ItemSourceChip,
+  UnverifiedReason,
+  VerificationBadge,
+  isSourceViewOpen,
+  itemCardClass,
+} from "@/features/material";
 import { QA_QUESTION_MAX } from "@/lib/ai/schemas";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { QaShownAnswer } from "../answer";
@@ -42,7 +48,7 @@ import {
 // not-found Answer is text only (Decision 6). Errors are shown inline under
 // "Spør" and keep the question; at the daily cap the input and "Spør" stay
 // aria-disabled for the session. A new Answer is announced once in a polite
-// live region; focus stays in the Textarea; Ctrl+Enter submits (not while an
+// live region; focus stays in the Textarea (unless the source view is open); Ctrl+Enter submits (not while an
 // IME is composing). Answer text carries the Document's language (Decision
 // 2); UI text is nb.
 // Review patch (2026-12-02): the busy state, the error and the announcement
@@ -158,7 +164,10 @@ export function QaSession({ documentId, lang }: { documentId: string; lang: stri
     } else {
       failQaRequest(asked.sessionId, result.error, result.capped === true);
     }
-    if (getQaSession().sessionId === asked.sessionId) inputRef.current?.focus();
+    // Not while the source view is open (review E9c): on a phone it is a
+    // full-screen Sheet, and focus stays there; closing it returns focus to
+    // the chip that opened it.
+    if (getQaSession().sessionId === asked.sessionId && !isSourceViewOpen()) inputRef.current?.focus();
   }
 
   return (
