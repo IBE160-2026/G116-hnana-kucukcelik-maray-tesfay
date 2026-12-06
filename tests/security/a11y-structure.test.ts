@@ -175,18 +175,26 @@ describe("Story 7.2: contrast and focus fixes", () => {
   // string literal on the same element. A bg-muted parent with a dimmed
   // child (the bug fixed here), classes split across cn() arguments or a
   // conditional bg-muted pass it; the axe scan is the real guard.
-  it("no single class string puts text-muted-foreground on bg-muted itself", () => {
+  // Red text is covered too: dark --destructive-text (60 %) on --muted
+  // (14.9 %) is only 3.98:1.
+  it("no single class string puts text-muted-foreground or text-destructive-text on bg-muted itself", () => {
     const files = ["app", "components", "features"].flatMap((dir) => listFiles(join(ROOT, dir)));
     const offenders: string[] = [];
     for (const file of files.filter((f) => f.endsWith(".tsx"))) {
       for (const literal of readFileSync(file, "utf8").match(/"[^"\n]*"/g) ?? []) {
         const classes = literal.slice(1, -1).split(/\s+/);
         const onMuted = classes.some((c) => /(^|:)bg-muted$/.test(c));
-        const dimmed = classes.some((c) => /(^|:)text-muted-foreground$/.test(c));
-        if (onMuted && dimmed) offenders.push(`${relative(ROOT, file)}: ${literal}`);
+        const lowContrast = classes.some((c) => /(^|:)text-(muted-foreground|destructive-text)$/.test(c));
+        if (onMuted && lowContrast) offenders.push(`${relative(ROOT, file)}: ${literal}`);
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("the red status badge has no hover style (4.00:1 on hover, below 4.5:1)", () => {
+    const destructive = read("components/ui/badge.tsx").match(/destructive:\s*(?:\/\/[^\n]*\n\s*)*"([^"]*)"/);
+    expect(destructive?.[1]).toContain("bg-destructive text-destructive-foreground");
+    expect(destructive?.[1]).not.toMatch(/hover:/);
   });
 
   it("a link focused from the keyboard gets the buttons' ring-1, at :where() specificity (Decision 6, review B1)", () => {

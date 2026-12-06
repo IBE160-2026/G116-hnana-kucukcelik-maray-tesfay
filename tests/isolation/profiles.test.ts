@@ -102,12 +102,10 @@ describe("profiles without a session (anon)", () => {
     const { data, error } = await userClient()
       .from("profiles")
       .select("user_id");
-    // Either a permission error or no rows; never data.
-    if (error) {
-      expect(error.code).toBe("42501");
-    } else {
-      expect(data).toEqual([]);
-    }
+    // anon has no grant on profiles: a permission error, never an empty
+    // RLS result (which would hide a dropped `revoke all … from anon`).
+    expect(error?.code).toBe("42501");
+    expect(data).toBeNull();
   });
 
   it("an unauthenticated client cannot insert a profile", async () => {
