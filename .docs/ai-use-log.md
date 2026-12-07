@@ -257,3 +257,744 @@ session. Kept for the IBE160 portfolio (NFR12).
 
 **Verification**
 - `tsc`, `npm run lint` and `npm run build` pass; `npx vitest run` from PowerShell passes all 620 tests (31 files) on dev. No real Claude calls. The browser checks are the student's.
+
+---
+
+## Note on the entries below
+
+The entries from Story 2.6 onwards were not written as the work happened, unlike the ones above. They were reconstructed on 2026-12-07 from the existing spec documentation for each delivery (triage logs, implementation notes, verification sections), not written from memory. This gap in the logging routine itself is discussed in the reflection report.
+
+Sources per entry: the spec file in `.docs/implementation-artifacts/` named at the top of each entry; for deliveries without a spec, the commit message and `deferred-work.md`. Where a source does not state something, the entry says so instead of filling it in.
+
+---
+
+## 2026-11-16 — Story 2.6: Åpne kildesiden
+
+*Source: `spec-2-6-apne-kildesiden.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- Before the spec was frozen, ran an empirical spike in headless Edge to prove that react-pdf works with Turbopack. Based on the spike, pinned `react-resizable-panels` 2.1.9 and `@radix-ui/react-dialog` 1.3.1 to exact versions.
+- The dev agent built the source view: `features/documents/source-url.ts` (signed Storage URL), `source-view-actions.ts` and the view itself. On desktop it is a split view; on mobile it is a Sheet. It also has "Vis som tekst" and "Åpne i ny fane". Text documents are always shown from `document_pages`. In this story, the source view is only on the three material list pages; quiz comes later.
+- No migration, no new Storage policy and no Claude calls.
+
+**What I (the student) did**
+- Decided that "Vis som tekst" resets for each page.
+- Decided that the desktop split view shows only the clicked item.
+- Decided to add jsdom and Testing Library to the test setup.
+- In review, set the TTL of the signed URL to 300 s.
+- Accepted that the full PDF is downloaded every time; see Problems.
+
+**Problems the AI hit and how they were solved**
+- Range requests could not be used: Supabase Storage does not expose `Accept-Ranges`, so the whole PDF is downloaded each time. Logged in `deferred-work.md`.
+- Review patch E4 set `PDF_OPTIONS = { disableAutoFetch: true, disableStream: true }`. Finding B2 was rejected.
+- The view later failed on an Android phone. That was fixed on 2026-12-01 (separate entry below).
+
+**Verification**
+- The spec's Verification section is an unticked manual checklist. Test counts and the prod check for this delivery are **not recorded in the spec** (uncertain).
+- The Review Triage Log has about 30 rows (not counted exactly).
+
+---
+
+## 2026-11-16 — Story 3.1: Repetere flashcards
+
+*Source: `spec-3-1-repetere-flashcards.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → review).
+
+**What the AI did**
+- The orchestrator wrote the migration `20261116194236_flashcard_marks.sql`. Students may only insert the columns `(flashcard_id, user_id, mark)`. Verified on dev with temporary test students.
+- The dev agent built `features/review/`:
+  - `queue.ts`: a missed card comes back after `MISS_GAP = 5` cards;
+  - `mark-actions.ts`: `markFlashcard`, an upsert;
+  - `queries.ts`, `load-review.ts`, `messages.ts` and `review-session.tsx`;
+  - the route `app/documents/[documentId]/repetisjon/page.tsx`.
+
+**What I (the student) did**
+- Made the product decisions in the spec. Five are marked as the student's; this entry does not list them one by one.
+
+**Problems the AI hit and how they were solved**
+- When the session had expired, the proxy answered with a 307 redirect, and the Server Action broke. The review patch added `failureKindOf`:
+  - "Last siden på nytt" leads to a full reload;
+  - "Logg inn på nytt" is shown when the session has expired.
+- A later bug in this review screen (an old, finished session shown again) was found during Story 5.4 and fixed on 2026-11-30 (separate entry below).
+
+**Verification**
+- Review Triage Log: 23 rows. 14 patched, 1 deferred, 5 rejected. Pass 1 (2026-11-16) had no high-severity findings.
+- The spec's Verification section only holds the placeholder "manuell sjekkliste skrives etter implementasjon". Test counts and the prod check are **not recorded in the spec** (uncertain).
+
+---
+
+## 2026-11-19 — Story 3.2: Ta quiz med flervalgsspørsmål
+
+*Source: `spec-3-2-ta-quiz-med-flervalgssporsmal.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Before implementation (2026-11-18), applied the migration `20261118171725_quiz_attempts.sql` to dev and regenerated the types.
+- Proved the migration with a temporary test file and two real test users: 23/23 green. The file covered:
+  - verdict and answer key (the key is only in the RPC reply);
+  - finishing an attempt;
+  - error codes and idempotency;
+  - a lock race;
+  - `weak_points`;
+  - cross-user and anon access;
+  - cascades.
+- The dev agent built tasks 2–12. It added `components/ui/radio-group.tsx` via `shadcn@2.10.0`, with `@radix-ui/react-radio-group` pinned to 1.5.1. Keys 1–4 choose an option.
+- After review, the AI ran the patch round (2026-11-19).
+
+**What I (the student) did**
+- Reversed one of the dev agent's interpretations. "Neste" now sits at the bottom of the feedback, after the source chip, in UX-DR14's order.
+- Accepted one known deviation and deferred it as low-priority polish:
+  - When the student clicks "Svar" again while a timed-out call is still hanging, the screen can show "Noe gikk galt" even though the answer is then saved.
+  - It never loses or duplicates data.
+- Verified live in prod.
+
+**Problems the AI hit and how they were solved**
+- V1 (test gap, not a bug): there was no test of user B calling the RPC with A's attempt on an already-answered question. Added an isolation test: `P0002`, no answer key leaked.
+- B2/V2: concurrent answers with *different* options were not tested. Added 10 rounds of `Promise.all`: exactly one row is saved.
+- V3: the race test did not prove the transactions overlapped. Strengthened.
+- No access-control defect was found.
+
+**Verification**
+- Automated: 54 files / 1000 tests green; `tsc` 0, lint 0, `npm run build` green.
+- Browser smoke test (headless Edge, prod build against dev): 52/52, plus a targeted check after the patch round.
+- Triage: 17 rows. 14 patched, 3 decided by the student.
+- Prod: migration pushed after a dry-run (19/19); merge `fa5c8de` deployed. The student verified it live in prod.
+
+---
+
+## 2026-11-20 — Story 3.3: Kortsvar med tilbakemelding fra AI
+
+*Source: `spec-3-3-kortsvar-med-tilbakemelding-fra-ai.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Migration `20261119162954_short_answer_feedback.sql` with two internal helpers, `quiz_attempt_finish` and `short_answer_result`. Proved on dev with two temporary users: 14/14 groups.
+- Built the short-answer feedback:
+  - `lib/ai/feedback.ts`: `evaluateShortAnswer`, with `effort: "low"`, a 15 s timeout and no retry;
+  - `features/quiz/cap.ts`: `DAILY_FEEDBACK_CAP = 200`, `ANSWER_MAX_LENGTH = 4000`;
+  - the short-answer and skip actions;
+  - `lib/time.ts`;
+  - a shadcn `textarea`.
+
+**What I (the student) did**
+- Made the product decisions in the spec. Four are marked as the student's.
+- Verified the delivery live in prod, including all three verdicts.
+- Confirmed that a refresh after the last answer correctly shows the attempt as finished (I/O 23), not a bug.
+
+**Problems the AI hit and how they were solved**
+- E1/B2: the cap of 200 could be exceeded by parallel calls, because the count was taken before the call and the row was written after Claude answered.
+  - Fix: the `ai_calls` row is now reserved *before* the call.
+  - If the reservation goes over the cap, the row is deleted and no Claude call is made.
+- B1: the cost per feedback could be inflated, because the whole source text was sent. The source text is now truncated.
+- B3/E3/V6: variants of the closing tag got through the escaping. The escaping was extended.
+- V5: "no instruction in the answer is followed" had never been tried against a real model. The AI ran 3 real Claude calls with injection text; all three were graded `incorrect` and no instruction was followed.
+
+**Verification**
+- Automated: 59 files / 1179 tests green; `tsc` 0, lint 0, build green.
+- Browser smoke test with real Claude: 35/35. After the patch round, a targeted check: 14/14. It covered calls 199 and 200 graded normally and call 201 refused without a Claude call.
+- Triage: 14 rows in Pass 1, all fixed or verified in Pass 2. No access-control defect.
+- Prod: migration after a dry-run (20/20); merge `f71387a` deployed. The student verified it live.
+
+---
+
+## 2026-11-24 — Story 3.4: Se svake punkter i kurset
+
+*Source: `spec-3-4-se-svake-punkter-i-kurset.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Migration `20261123162137_weak_point_detail.sql`. Proved on dev with two temporary users: 9/9. The checks covered:
+  - two documents with the same `file_name` are kept apart;
+  - user B sees nothing;
+  - nested answer-key columns give `42501`.
+- Built `features/weak-points`: the select string as the constant `WEAK_POINTS_SELECT`, the grouping and sorting functions, the detail action, the list and the detail Sheet.
+- `SourceViewControls` got `close()`, so that the list can close a group's source view.
+- Added the Playwright end-to-end test of the core loop (PD-2 / NFR12) with a fake Anthropic server.
+
+**What I (the student) did**
+- Verified live in prod. The number of weak points in one course fell correctly from 10 to 7 after three right answers.
+- Finding E6 was accepted as a known limitation, like 3.2's E1/V5. The spec does not say explicitly who accepted it (assumed: the student).
+
+**Problems the AI hit and how they were solved**
+- B1 = E1 = V3: the end-to-end test had no guard against prod. Pointed at prod, it would have created users and rows there. A guard was added in the patch round.
+- B2 = E2: two groups' source views could be open at the same time. Opening one now closes the others.
+- B3: the desktop source view did not use the full width. The page now hides the rest of the content.
+- B4: the source text got `lang=""`, and the student's answer had no `lang`. Both were fixed.
+- The smoke test came out 16/17. The one failure was the smoke script's own regex, not the app.
+
+**Verification**
+- Automated: 67 files / 1286 tests green; `tsc` 0, lint 0. E2E 1/1 against dev.
+- Review: 22 findings, all fixed except E6 (accepted) and V1 (covered by the Verification section).
+- Prod: migration after a dry-run (21/21); merge `97bd2e8` deployed. The student verified it live.
+
+---
+
+## 2026-11-25 — Story 4.1 + 4.2: Redigere og slette studiemateriell
+
+*Source: `spec-4-redigere-og-slette-studiemateriell.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Added an exception line to AD-9 in `ARCHITECTURE-SPINE.md`: `question_edit_detail` is the only place the answer key is read before an answer, and only for unanswered questions.
+- Migration `20261125115808_material_edit.sql`:
+  - each edit RPC locks its row before validating;
+  - an advisory lock per document prevents duplicate texts.
+  - Proved on dev: 13/13.
+- Built `features/material/edit-actions.ts` and `delete-actions.ts` (user session only, zod on input and output), the messages and the edit dialog.
+
+**What I (the student) did**
+- Made the decisions before v1. Three are marked as the student's.
+- After implementation, decided two things:
+  - "Redigert av deg" is hidden when the badge already says "Redigert før sjekken ble ferdig.";
+  - the pinned copy in the source view gets no edit or delete buttons.
+- Verified in a real browser against prod with a real document (summary, key concept, flashcard, question, and deleting an answered question).
+
+**Problems the AI hit and how they were solved**
+- B2/E5/V2/V8: the whitespace normalisation in the SQL helpers differed from JavaScript's `\s`.
+  - The helpers were rewritten with the explicit JS class.
+  - The migration was re-applied on dev with `migration repair`.
+  - A differential test proved them identical: 35/35.
+- E3: the locked state after `55000` worked in jsdom but not in the browser. `EditDialog` got a `locked` state.
+- The first full `npm test` after the patch round had 3 red tests. The cause was Supabase's sign-up rate limit, not the code; a re-run was green.
+
+**Verification**
+- Automated: 73 files / 1462 tests green; `tsc` 0, lint 0, e2e 1/1.
+- Browser against dev: smoke test 26/26, plus a targeted check after the patch round.
+- Review: 27 findings, none in access control.
+- Prod: migration (22/22); merge `3506d99` deployed; the student verified it.
+
+---
+
+## 2026-11-26 — Story 5.1: Regenerere ett materiell
+
+*Source: `spec-5-1-regenerere-ett-materiell.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Migration `20261125182351_regenerate_material.sql`.
+  - The existing RPC bodies were copied by a script. The script only inserts `edited_at` and the `AS104` guards, and it stops if a pattern does not occur exactly as many times as expected.
+  - Proved on dev: 10/10, including race proofs.
+- Refactored `start.ts` so that a full generation and the new `regenerateMaterialWith` share one core.
+- Patch round:
+  - a retry limit of 5 for edit conflicts (`AS106`);
+  - permanent race tests.
+
+**What I (the student) did**
+- Made the decisions before v1 and decisions S1–S5 after v1.
+- Before the commit, approved two corrections:
+  - a wrong comment in the migration;
+  - the "1 element / N elementer" pluralisation.
+- Verified in prod. This included the type picker, regeneration without a dialog and the edit-conflict dialog.
+
+**Problems the AI hit and how they were solved**
+- V1: the race guarantees were only proven in a deleted one-off test. Permanent isolation tests were added (8 `Promise.all` rounds each).
+- A migration comment wrongly said there was no select grant. Only the comment was changed.
+- Back-to-back runs hit Supabase's sign-up rate limit. This was logged in `deferred-work.md` as test infrastructure; a run after an 8-minute pause was green.
+
+**Verification**
+- Automated: 78 files / 1617 tests green; `tsc` 0, lint 0, e2e 1/1.
+- Browser against dev, with a fake Anthropic server (no real Claude): 11/11, then 6/6 after the patch round.
+- Review: 20 findings, none high.
+- Prod: migration (23/23); a read check afterwards; merge `d2e7c2c` deployed; the student verified it.
+
+---
+
+## 2026-11-27 — Story 5.2: Quiz med bare svake punkter
+
+*Source: `spec-5-2-quiz-med-bare-svake-punkter.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Clarified AD-9: `quiz_attempt_questions` stores a snapshot of which questions an attempt started with, not the weak points themselves.
+- Migration `20261126163643_weak_points_quiz.sql`, applied to dev only. The answer RPCs were copied by a script that only changes the document filter.
+- Built `startWeakPointsQuiz(courseId)` (user session only) and its error messages, for example `AS201` → "Du har ingen svake punkter i dette kurset akkurat nå."
+
+**What I (the student) did**
+- Made the decisions before v1 and P1 after v1.
+- Made decisions H1–H5 in the patch round.
+- Verified in prod and documented it with their own screenshots.
+
+**Problems the AI hit and how they were solved**
+- H1 (B2 = E1 = V3): `start_weak_points_quiz` could create an attempt with 0 questions. It now raises `AS201` when the insert added no rows, so the whole call rolls back.
+- B4: the migration header claimed the bodies were "copied verbatim". It now lists exactly what was changed.
+
+**Verification**
+- Automated: 84 files / 1721 tests green; `tsc` 0, lint 0, e2e 1/1.
+- Browser against dev: 11/11.
+- Review: 24 findings, none high.
+- Prod: migration (24/24). Read-only checks showed all seven functions identical to the file and the expected grants. Merge `182fd06` deployed; the student verified it.
+
+---
+
+## 2026-11-27 — Story 5.3: Quizhistorikk
+
+*Source: `spec-5-3-quizhistorikk.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Before implementation, ran the two planned queries against dev as a student (RLS): 12/12. The checks covered:
+  - the list, newest first;
+  - the "previous attempt" filter, including two attempts with exactly the same `finished_at`;
+  - another student seeing nothing.
+- Built "Tidligere quizer" on the course page, and the trend "Svake punkter: X → Y" on the course page and on the score screen. No migration.
+
+**What I (the student) did**
+- Made the decisions before v1. Two are marked as the student's.
+- Verified in prod: course pages in several states, the order on the score screen, a new start with a new attempt id, and that the history updates.
+
+**Problems the AI hit and how they were solved**
+- The spec asked for the pre-check in transactions that are rolled back. Each PostgREST call is its own transaction, so the AI used two temporary users from the admin API instead and deleted them afterwards: 0 left.
+- The Review Triage Log has 18 rows in Pass 1. They are not summarised one by one here; see the spec.
+
+**Verification**
+- Automated: 88 files / 1822 tests green; `tsc` 0, lint 0, e2e 1/1.
+- Browser against dev after the patch round: 14/14.
+- Prod: merge `7cf6743` deployed, no migration; the student verified it.
+
+---
+
+## 2026-11-30 — Story 5.4: Repetisjon for et helt kurs
+
+*Source: `spec-5-4-repetisjon-for-et-helt-kurs.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Wrote v1 of the spec from FR-20/FR-21, Story 3.1's `features/review`, `flashcard_marks` and the course routes from 5.2. Then did its own correctness pass (v2).
+- Ran a pre-check against dev: 12/12.
+- Built the course review `/courses/[courseId]/repetisjon`:
+  - cards grouped per document;
+  - one counter over the whole course;
+  - marks shared with the document review;
+  - a source chip that follows each card's document.
+- No migration.
+
+**What I (the student) did**
+- Made decisions 1–15 and approved and froze v2.
+- Ran the 9-point manual checklist in prod. The first test of shared marks was read wrongly. The student re-ran it with the right method (mark wrong, exit at once, check the other view), and the prod timestamps confirmed what had happened.
+
+**Problems the AI hit and how they were solved**
+- During the prod check, a bug was found that also affected Story 3.1's review: after a finished round, a new review showed the old empty session. It was fixed the same day (separate entry below).
+
+**Verification**
+- Automated: the notes record 76 files / 1533, later 1544, tests green. The final count after the patch round is **not extracted here** (uncertain).
+- Review: 14 rows in the Review Triage Log.
+- Prod: merge `9ea6bfe` and fix `b8aaa72`; all 9 checklist points confirmed by the student.
+
+---
+
+## 2026-11-30 — Fix: fresh review session after a finished round (cacheComponents)
+
+*Source: commit `9655de9` (merge `b8aaa72`) and the implementation notes in specs 3.1 and 5.4. No spec of its own.*
+
+**Tool:** Claude Code (Claude Opus 5.5). Bugfix outside the story workflow.
+
+**What the AI did**
+- Found the root cause. With `cacheComponents`, Next.js keeps up to 3 visited routes hidden in React `<Activity>` with their client state. After a finished round:
+  - "Start repetisjon" (a push to the same URL) showed the old empty queue;
+  - "Avslutt repetisjon" did nothing.
+- The fix in `features/review/review-session.tsx`:
+  - `ReviewSession` is keyed on `useRouter().bfcacheId`, so a fresh navigation builds a fresh queue while back/forward keeps the session;
+  - the exit guard is reset when the page is hidden.
+- New test `tests/unit/review-session-fresh.test.tsx`. 4 of 7 cases fail without the fix.
+
+**What I (the student) did**
+- Found the symptom during the Story 5.4 prod check. Verified the fix in prod as part of 5.4's checklist.
+
+**Problems the AI hit and how they were solved**
+- The bug had been in the document review since 2026-11-16 (Story 3.1), so it was not a regression from 5.4. Both specs got a note; their frozen sections were left unchanged.
+
+**Verification**
+- The unit test above. The full-suite result for this commit is **not recorded in the commit message** (uncertain).
+- Prod: covered by the 5.4 checklist.
+
+---
+
+## 2026-12-01 — Story 5.5: Fungerer på mobilbredde
+
+*Source: `spec-5-5-fungerer-pa-mobilbredde.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Wrote the spec (v1 → v2). The rest of the app follows Tailwind's mobile-first breakpoints, with a 360 px baseline.
+- Added `tests/e2e/mobile-layout.spec.ts`, and Firefox and WebKit as their own Playwright projects next to Chromium (Edge).
+- H1: the login and sign-up forms are now uncontrolled and read their values with `FormData`. This handles values that are filled in before hydration, such as AutoFill.
+
+**What I (the student) did**
+- Chose a separate Playwright mobile test (decision 4) and Firefox + WebKit (decision 7, option A).
+- Decided H3 (option a).
+- Verified on a real iPhone (Safari) and a real Android phone (Samsung Galaxy A20e, Chrome 138). The checks covered:
+  - login with AutoFill, sign-up, new course;
+  - upload, generation, quiz and review;
+  - pinch-to-zoom and long names;
+  - the PDF source view.
+
+**Problems the AI hit and how they were solved**
+- WebKit in Playwright is not Safari, so a green WebKit run does not replace a check in real Safari. The spec states this as a limit.
+- One full test run had 12 files with timeouts against dev. They were transient; a re-run after a pause was green.
+- The source view failed on the Android phone. That was not a regression from 5.5 and was fixed separately (next entry).
+
+**Verification**
+- Automated: `tsc` 0, lint 0; `npm test` 99 files / 1921 tests green.
+- E2E in chromium, firefox and webkit: 10 green, 2 skipped on purpose.
+- The frozen block's checksum was unchanged. The secrets scan found only two fake test passwords.
+- Prod: merge `2c886df`, no migration. Prod `/auth/login` returned 200 with the expected viewport meta.
+
+---
+
+## 2026-12-01 — Fix: source view works in Chrome 138 (pdf.js polyfills)
+
+*Source: commit `85bc280` (merge `e5f8c5b`) and the addendum to Decision 2 in spec 2.6's implementation notes. No spec of its own.*
+
+**Tool:** Claude Code (Claude Opus 5.5). Bugfix outside the story workflow.
+
+**What the AI did**
+- Diagnosed the failure: `pdfjs-dist` 6.3.289 calls recent JavaScript APIs without checking that they exist (`Uint8Array.prototype.toHex`, `Map.prototype.getOrInsertComputed`). On Chrome 138 they are missing, and the course page's error boundary replaced the whole page.
+- Added guarded polyfills in `features/material/pdfjs-polyfills.ts`. They are installed only when the API is missing.
+- Added our own worker entry, `features/material/pdf-worker.ts`, which loads the polyfills first.
+- Added a `PdfErrorBoundary`, so that any PDF error becomes the source view's own error state ("Vi fikk ikke vist siden." with "Prøv igjen" and "Vis som tekst").
+
+**What I (the student) did**
+- Found the failure on their Samsung Galaxy A20e during the Story 5.5 prod check, and reported it.
+
+**Problems the AI hit and how they were solved**
+- The worker has its own scope, so polyfills in the page do not reach it. That is why the worker needs its own entry point.
+
+**Verification**
+- Tests:
+  - polyfill behaviour;
+  - pdf.js in Node *without* the APIs (fails like the phone) and *with* them (loads);
+  - the error-boundary tests;
+  - the mobile-layout e2e test also checks the text layer and that there are no page errors.
+- The final prod check on the phone is listed in spec 5.5 as fixed. A separate note of a re-test on the phone was **not found** (uncertain).
+
+---
+
+## 2026-12-02 — Story 6.1 + 6.2: Spør dokumentet
+
+*Source: `spec-6-spor-dokumentet.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- The orchestrator wrote v1 after collecting the facts and settling architecture decisions 1–13. Among them:
+  - the history is sent with every call from 6.1;
+  - the answer is always in the document's detected language;
+  - no admin client in `features/qa`; `ai_calls` is written through two `security definer` functions bound to `auth.uid()`;
+  - a separate route `/documents/[documentId]/spor-dokumentet`.
+- Built the Q&A. The call uses `QA_TIMEOUT_MS = 30_000`, no retry and `effort: "low"`, with prompt caching of the document.
+- Measured 4 real Claude calls on dev (`claude-haiku-5-5`) on 30- and 150-page synthetic documents.
+  - All four calls took 1.7–2.0 s and found the source page.
+  - The cache was written by the first question and read by the follow-up.
+
+**What I (the student) did**
+- Approved and froze v2.
+- Verified in prod with screenshots: an answer with source and the "Verifisert" badge, follow-up questions, and the answer language.
+- Accepted one observation as a minor quality weakness: the meta-question "er dette dokumentet på norsk" got an answer that began with a wrong "Yes".
+
+**Problems the AI hit and how they were solved**
+- The Review Triage Log has 28 rows. They are not summarised one by one here; see the spec.
+
+**Verification**
+- Automated: `tsc` and lint clean; `npm test` 107 files / 2032 tests green.
+- E2E in three engines: 11 green, 2 skipped on purpose.
+- The frozen block's checksum was unchanged, and 0 test users were left on dev.
+- The secrets scan before commit `3131c59` was clean.
+
+---
+
+## 2026-12-02 — Story 7.1: Slette kontoen min
+
+*Source: `spec-7-1-slette-kontoen-min.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Built account deletion: "Slett kontoen" in `components/app-header.tsx` opens an `AlertDialog`. The student must type their e-mail address to confirm.
+- Afterwards, the rows (by cascade) and the Storage prefix are deleted, a toast is shown, and the user is sent to `/auth/login`.
+- No migration: the cascade and the Storage policies already existed.
+- Wrote an e2e test of the flow and an isolation test. The isolation test checks:
+  - all 15 tables and Storage are empty for user A;
+  - user B cannot delete A's account;
+  - `getUserById` returns 404 and login is refused.
+
+**What I (the student) did**
+- Decided where the button goes (1), what happens after deletion (2), how a partial failure is handled (3), and that the e-mail address is shown in the dialog (7).
+- Verified in prod with a separate test account.
+
+**Problems the AI hit and how they were solved**
+- The known, accepted limits are in `deferred-work.md`: partial failure, other devices staying signed in until `jwt_expiry`, an upload during the deletion, and the Storage limits.
+- The confirm button is deliberately not greyed out, only `aria-disabled` (U4, H4).
+
+**Verification**
+- Automated: `tsc` and lint clean; `npm test` 110 files / 2081 tests green.
+- E2E: 14 green, 2 skipped on purpose; the dialog was measured at 360 px.
+- 8 rows in the Review Triage Log.
+- The secrets scan before commit `3b9a583` was clean.
+- No deviations were seen in prod.
+
+---
+
+## 2026-12-02 — Story 7.2: Bedre tilgjengelighet
+
+*Source: `spec-7-2-bedre-tilgjengelighet.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Fixed contrast where `bg-muted` is the background for muted text (the Q&A bubble and the quiz feedback) and on the toast's cancel button.
+- Gave links the same 1 px focus ring as buttons.
+- Added a permanent axe test in Chromium.
+
+**What I (the student) did**
+- Made decisions 1–6:
+  - contrast is fixed locally only;
+  - no skip link (landmarks and headings cover WCAG 2.4.1);
+  - the student runs the screen-reader checklist themselves;
+  - axe runs in Chromium only;
+  - what the axe test fails on;
+  - links get the focus ring.
+- Checked prod visually on 2026-12-03.
+- Ran the screen-reader checklist with NVDA on Windows and VoiceOver on iPhone. All recorded points were OK; for example, NVDA reads "Riktig"/"Feil" when the answer arrives.
+
+**Problems the AI hit and how they were solved**
+- The Review Triage Log has 25 rows over three passes. They are not summarised one by one here; see the spec.
+
+**Verification**
+- `tsc` and lint clean.
+- `npm test`: 2098 of 2099 passed in the combined run. The one failure was a timeout flake, and that file is green on its own.
+- E2E: 25 green, 2 skipped on purpose. axe: 11/11 in Chromium. 0 test users left on dev.
+
+---
+
+## 2026-12-03 — Story 7.3: Kostnads- og kvalitetsoversikt per generering
+
+*Source: `spec-7-3-kostnads-og-kvalitetsoversikt-per-generering.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch).
+
+**What the AI did**
+- Migration `20261203120000_generation_job_quality.sql`: two nullable quality columns on the job row and a view with `security_invoker=true`.
+- A small change in the runner, so that it stores the quality numbers.
+- A standalone Node script, `scripts/generation-job-report.mjs`. The developer runs it from the terminal; it is always `read_only: true` and takes an explicit project argument.
+
+**What I (the student) did**
+- Decision 1: store the share of unverified items on the job row. This came after the AI found a mismatch between the architecture and the code.
+- Decisions 2–4: a view plus a script; per Generation Job only; the script can be pointed at dev or prod.
+- Gave an explicit yes to running the report read-only against prod. Judged the story verified in prod.
+
+**Problems the AI hit and how they were solved**
+- The first combined test run hit Supabase's sign-up rate limit. 6 test users were deleted from dev, and a re-run 25 minutes later was fully green.
+
+**Verification**
+- `tsc` and lint clean; `npm test` (with build) 2139 of 2139 green.
+- Review: 23 rows in the Review Triage Log.
+- The secrets scan before commit `2464bd3` had 0 hits on real values.
+- Prod:
+  - migration after a dry-run; read-only catalogue check: `anon` and `authenticated` have no access;
+  - merge `6cfcc32`;
+  - the report against prod showed 18 jobs, 0.071977 USD in total. All jobs predate the migration and correctly show "–".
+
+---
+
+## 2026-12-03 — Klargjøring for innlevering
+
+*Source: commits `b5b763d` and `b477f90`. No spec.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- `b5b763d`:
+  - a README with setup and run instructions;
+  - a template for environment variables in `.env.example`;
+  - the epic status corrected in sprint-status;
+  - known issues cleaned up in `deferred-work.md` (#15 replaced, #19 resolved by Story 3.2);
+  - the re-measurement of NFR1/NFR10 documented in spec 2.4.
+- `b477f90`: recorded two accepted limits in `deferred-work.md`:
+  - key concepts fail with `invalid_output` on 150-page documents (not diagnosed);
+  - large documents break NFR1/NFR10 because of Haiku's long-context price over 100k tokens.
+
+**What I (the student) did**
+- Not recorded in the commit messages (uncertain). Assumed: reviewed and approved the documentation before the commits.
+
+**Problems the AI hit and how they were solved**
+- Not recorded.
+
+**Verification**
+- Documentation only; no code changed. The commits do not record a test run.
+
+---
+
+## 2026-12-04 — Fix 2.1: reparer sammendrag i stedet for å forkaste (#16, #49)
+
+*Source: `spec-fix-2-1-reparer-sammendrag.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch → acceptance test).
+
+**What the AI did**
+- Diagnosed why `validateSummaries` rejected the whole output when any single rule was broken:
+  - #16: a short section had 2 points, below the minimum of 3;
+  - #49: several headings on one page became overlapping sections.
+- On the text-rich 30-page document, 4 of 5 runs failed (re-measurement 2026-12-03).
+- The dev agent implemented "repair instead of reject" (repair rules 1–9). Each repair is logged as a content-free reason code (`summaries_repaired`). The output is rejected only when no section survives.
+- The orchestrator ran the acceptance test: 5 real generations on dev.
+
+**What I (the student, as product owner) did**
+- Chose approach (c), repair, over prompt-only (a) and merging sections (b).
+- Lowered the points floor to 1.
+- Accepted that this changes Story 2.1's rule and AD-8 for summaries only.
+- Approved the 5 real runs in the assignment.
+- Verified in prod on 2026-12-06 with a real course PDF.
+
+**Problems the AI hit and how they were solved**
+- VG1: the e2e fixture guard no longer caught drift, because a broken fixture would now be repaired silently. Patched.
+- BH1: `deferred-work.md` said "fixed" before the acceptance run. Patched.
+- The full suite had flakes against the dev database (statement timeouts, the sign-up rate limit). A re-run of the 4 affected files passed 95/95, and 2 leftover test users were deleted.
+- Observation, not a failure: the jobs had 28–30 summary points, against 63 in the one successful run before the fix. The cause is unclear.
+
+**Verification**
+- `tsc` 0, lint 0; e2e 25 green, 2 skipped.
+- Acceptance: **5 of 5** runs had no `invalid_output`, against 1 of 5 before the fix.
+  - Median 67.5 s.
+  - About 0.02 USD per document.
+  - One run needed repairs and would have failed under the old rules.
+- Triage: 27 rows, by my count 10 patch and 17 reject (counted from the Route column, so uncertain).
+- Prod: merge `56bf857` deployed, no migration.
+
+---
+
+## 2026-12-06 — Fix 2.4: bland svaralternativene
+
+*Source: `spec-fix-2-4-blande-svaralternativer.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad Method workflow (spec → dev agent → three-reviewer review → patch → acceptance test).
+
+**What the AI did**
+- Found that the code never changed the order of the options, so Claude alone decided where the right answer went.
+  - On dev (read-only), the correct option was at positions 0/1/2/3 = 6/5/0/1 out of 12.
+  - The student had seen the same pattern in prod.
+- The fix:
+  - after `validateQuiz`, each multiple-choice question's options are shuffled (Fisher–Yates) and `correct_option` follows the right text;
+  - two prompt rules stop option text from depending on its position.
+- Only new generations are affected.
+- Ran the acceptance runs on dev. After the merge, also ran a read-only bias check in prod.
+
+**What I (the student, as product owner) did**
+- Decided to fix it now as a small bugfix story.
+- Approved the real runs, the commit and the push.
+
+**Problems the AI hit and how they were solved**
+- Review: 29 findings over 2 passes (see the spec's triage log).
+- One acceptance run left a job stuck in "running" with its events muted. A replacement run with event logging was done, and the case is logged in `deferred-work.md` as low priority.
+
+**Verification**
+- Acceptance on dev:
+  - Claude's raw positions were 12/12/12/1, χ² 9.81;
+  - the stored positions after shuffling were 11/11/9/6, χ² 1.81.
+- Prod, read-only:
+  - before the fix: 49/19/10/2, χ² 63.3 (n = 80);
+  - after the fix: 3/2/3/8, χ² 5.50 (n = 16, a small sample);
+  - no code defect found.
+- Commits: feature `aa048b6`, merge `2081c97`, closure `03fb398`.
+
+---
+
+## 2026-12-06 — Polering, runde 1: fire små rettelser fra deferred-work
+
+*Source: commit `2d3d56c` (merge `3665253`) and `deferred-work.md`. No spec.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- Listed cheap polish candidates from `deferred-work.md`.
+- Implemented candidates 1–4:
+  - a fixed prod URL in `metadataBase` (`VERCEL_PROJECT_PRODUCTION_URL` in prod, `VERCEL_URL` as fallback);
+  - the anon read test for profiles now requires `42501` and no longer accepts an empty result;
+  - the hover style on the red status badge was removed (it gave 4.00:1 contrast on hover), with a test pinning it;
+  - the contrast guard now also stops `text-destructive-text` on `bg-muted`.
+- Marked the four entries as resolved in `deferred-work.md`.
+
+**What I (the student) did**
+- Set the selection criteria: cosmetic or isolated, under 1 h, not deliberately kept, and no product decision.
+- Chose candidates 1–4.
+- Gave the explicit "ja" before the commit and push.
+
+**Problems the AI hit and how they were solved**
+- None recorded beyond the known test flakes.
+
+**Verification**
+- Full verification (`tsc`, lint, `npm test`, e2e) before the commit.
+- The secrets scan was run as its own step. The exact test counts are **not recorded in the commit message** (uncertain).
+
+---
+
+## 2026-12-06 — Polering, runde 2: vurderingsord i tilbakemeldingen og mobilfokus
+
+*Source: commit `fa642d6` (merge `5f438cf`) and `deferred-work.md`. No spec.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- `lib/ai/feedback.ts`: the prompt now forbids the feedback from opening with a verdict word in any language, with examples.
+- Added `isSourceViewOpen()` in `features/material/source-view-context.ts`. `features/qa/components/qa-session.tsx` uses it to skip moving focus while the mobile source panel (Sheet) is open.
+- Tests:
+  - a prompt assertion in `tests/unit/ai-feedback.test.ts`;
+  - a mobile focus test in `tests/e2e/qa.spec.ts`. It is red on the old code and green now in Edge, Firefox and WebKit.
+
+**What I (the student) did**
+- Approved 2–3 real Claude calls (about NOK 0.1) as a check run.
+- Gave the explicit "ja" and the commit message.
+
+**Problems the AI hit and how they were solved**
+- Playwright role queries do not work behind the modal Sheet, because the page behind it is `aria-hidden`. The test uses the CSS locator `main:visible [data-qa-answer]`.
+- The new mobile test had a hydration race in WebKit. The test now waits for `networkidle` after opening the Q&A.
+- The existing WebKit Q&A test failed once as a flake. It passed 3/3 both with and without the change.
+
+**Verification**
+- Check run: 3 real feedback calls; none opened with a verdict word.
+- Full verification and the secrets scan (as its own step) before the commit.
+- Both entries in `deferred-work.md` are marked resolved on 2026-12-06.
+
+---
+
+## 2026-12-07 — SM-2/SM-3: manuell kvalitetsvurdering av AI-generert materiell
+
+*Source: this session's work record. No spec and no commit. The working files `sm2-sm3-review.csv` and `.docx` hold real document content, so they are local only and excluded in `.git/info/exclude` (NFR8).*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- First checked dev. It had too little real generated material to assess, and the AI reported this rather than proceeding.
+- After the student's explicit yes to option A, extracted 50 questions from **prod**, read-only, to a local CSV. The material came from 4 documents:
+  - "ibe 505 exam.pdf" (English, 13 pages);
+  - `lecture-notes-english.md`;
+  - `notater-norsk.txt`;
+  - `notater-windows-crlf.txt`.
+- Converted the CSV to a Word document for the student to fill in.
+- Tallied the student's answers without adding its own judgement, and tallied again after the student's corrections.
+
+**What I (the student) did**
+- Approved the prod read-only extraction.
+- Assessed each of the 50 questions myself in the Word document, then corrected some answers.
+
+**Problems the AI hit and how they were solved**
+- Prod contained a Folkeregister PDF with personal data. The AI excluded it and flagged it to the student.
+- Stub documents ("ok-xx") were also excluded.
+- Document content was never pasted into the chat.
+
+**Verification**
+- Final tally from the student's assessments:
+  - correct: 50/50;
+  - source reference correct: 49 yes, 1 no (Q39, `notater-windows-crlf.txt`).
+- One note, on Q37 (`notater-norsk.txt`): the question asks for concrete examples, but the thin source has none.
