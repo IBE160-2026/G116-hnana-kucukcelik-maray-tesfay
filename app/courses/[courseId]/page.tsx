@@ -16,6 +16,7 @@ import {
   listWeakPoints,
 } from "@/features/weak-points";
 import { createClient } from "@/lib/supabase/server";
+import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -99,8 +100,9 @@ export default function CoursePage({ params }: { params: Params }) {
         <HideWhileSourceView>
           <Link
             href="/courses"
-            className="text-sm underline-offset-4 hover:underline"
+            className="inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
           >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4 shrink-0" />
             Tilbake til kursene
           </Link>
         </HideWhileSourceView>

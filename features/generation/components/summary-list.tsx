@@ -54,7 +54,7 @@ export function SummaryList({ sections }: { sections: SummarySectionView[] }) {
             {section.points.map((point) => {
               const cardClass = itemCardClass(
                 point.verificationStatus === "unverified",
-                "flex flex-col gap-2 p-3",
+                "flex flex-col gap-2 p-4",
               );
               const pinned = (
                 <div lang={section.lang} className={cardClass}>

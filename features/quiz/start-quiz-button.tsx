@@ -65,7 +65,6 @@ function StartQuizForm({ documentId }: { documentId: string }) {
     <form action={formAction} className="flex flex-col items-start gap-2">
       <Button
         type="submit"
-        size="sm"
         className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         aria-disabled={pending || undefined}
         onClick={(event) => {

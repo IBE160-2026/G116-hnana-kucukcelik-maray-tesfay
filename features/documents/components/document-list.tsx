@@ -47,7 +47,7 @@ export function DocumentList({
                   <h2 className="break-words font-medium">
                     <Link
                       href={`/documents/${document.id}`}
-                      className="underline-offset-4 hover:underline"
+                      className="underline underline-offset-4"
                     >
                       {document.file_name}
                     </Link>
