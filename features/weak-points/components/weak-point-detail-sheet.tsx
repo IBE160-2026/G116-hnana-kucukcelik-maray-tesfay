@@ -5,7 +5,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { SourceChip } from "@/features/material";
 import { isActionSessionExpired } from "@/lib/supabase/session-expired";
 import { cn } from "@/lib/utils";
-import { X } from "lucide-react";
+import { Check, CircleMinus, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { getWeakPointDetail, type WeakPointDetail } from "../detail-action";
@@ -15,6 +15,7 @@ import {
   WEAK_POINTS_TEXT,
   WEAK_POINT_VERDICT_TEXT,
   detailFailureKind,
+  type WeakPointVerdict,
 } from "../messages";
 import type { WeakPointView } from "../queries";
 import { PointQuestion, PointReason } from "./point-question";
@@ -186,7 +187,8 @@ function DetailBody({
       <PointQuestion point={point} text={detail.question} />
       <p lang="nb" className="text-sm">
         <span className="text-muted-foreground">{WEAK_POINTS_TEXT.latestVerdict}</span>{" "}
-        <span className="font-semibold" data-verdict={detail.verdict}>
+        <span className="inline-flex items-center gap-1 align-middle font-semibold" data-verdict={detail.verdict}>
+          <VerdictIcon verdict={detail.verdict} />
           {WEAK_POINT_VERDICT_TEXT[detail.verdict]}
         </span>
       </p>
@@ -251,4 +253,20 @@ function DetailBody({
       />
     </div>
   );
+}
+
+/**
+ * The verdict's icon, the same lucide icons as the quiz's answer feedback
+ * (Check, CircleMinus, X; UX-DR14), decorative next to the verdict text
+ * (Polering 3, Impeccable D21). Never a colour alone.
+ */
+const VERDICT_ICONS = {
+  correct: Check,
+  partly_correct: CircleMinus,
+  incorrect: X,
+} as const;
+
+function VerdictIcon({ verdict }: { verdict: WeakPointVerdict }) {
+  const Icon = VERDICT_ICONS[verdict];
+  return <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />;
 }

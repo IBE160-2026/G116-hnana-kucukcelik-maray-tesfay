@@ -171,7 +171,7 @@ export function QaSession({ documentId, lang }: { documentId: string; lang: stri
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div className="flex w-full max-w-3xl flex-col gap-4">
       {turns.length === 0 ? (
         <p className="text-muted-foreground">{QA_EMPTY}</p>
       ) : (

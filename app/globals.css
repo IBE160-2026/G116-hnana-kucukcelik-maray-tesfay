@@ -96,6 +96,12 @@
   :where(a):focus-visible {
     @apply rounded-sm outline-none ring-1 ring-ring;
   }
+  /* Polering 3 (Impeccable D13): body paragraphs avoid a lone word on the
+     last line where the browser supports it (Chrome, Safari; others ignore
+     it). Layout only, no token changes. */
+  p {
+    text-wrap: pretty;
+  }
 }
 
 @layer components {

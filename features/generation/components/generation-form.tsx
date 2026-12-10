@@ -218,6 +218,7 @@ export function GenerationForm({
         <Button
           ref={submitRef}
           type="submit"
+          variant={regenerating ? "outline" : "default"}
           className="self-start"
           aria-disabled={isLoading}
           aria-describedby={error ? errorId : undefined}

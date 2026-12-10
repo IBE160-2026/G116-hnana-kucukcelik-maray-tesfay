@@ -64,7 +64,7 @@ export function NoticeDialog({ acknowledged, onAcknowledged }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="link" className="h-auto self-start px-0 py-0">
+        <Button variant="link" className="h-auto self-start px-0 py-0 underline">
           {NOTICE_TITLE}
         </Button>
       </DialogTrigger>

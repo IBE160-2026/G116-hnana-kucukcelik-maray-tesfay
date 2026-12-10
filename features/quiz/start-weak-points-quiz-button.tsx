@@ -51,7 +51,6 @@ export function StartWeakPointsQuizButton({
     return (
       <Button
         type="button"
-        size="sm"
         className={ARIA_DISABLED_CLASS}
         aria-disabled="true"
         aria-describedby={describedBy}
@@ -95,7 +94,6 @@ function StartWeakPointsQuizForm({ courseId }: { courseId: string }) {
     <form action={formAction} className="flex flex-col items-start gap-2">
       <Button
         type="submit"
-        size="sm"
         className={ARIA_DISABLED_CLASS}
         aria-disabled={pending || undefined}
         onClick={(event) => {
