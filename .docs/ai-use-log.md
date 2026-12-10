@@ -998,3 +998,133 @@ Sources per entry: the spec file in `.docs/implementation-artifacts/` named at t
   - correct: 50/50;
   - source reference correct: 49 yes, 1 no (Q39, `notater-windows-crlf.txt`).
 - One note, on Q37 (`notater-norsk.txt`): the question asks for concrete examples, but the thin source has none.
+
+---
+
+*From 2026-12-09 on, the log is again written as the work happens. The entries below are not reconstructed.*
+
+---
+
+## 2026-12-09 — Readiness-sjekken kjørt i etterkant
+
+*Source: commit `aa9bcdf` and `.docs/implementation-artifacts/readiness-check-retroactive.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5), BMad readiness gate (`.claude/skills/bmad-sprint-planning/references/readiness-gate.md`).
+
+**What the AI did**
+- First mapped the BMad artifacts against the four phases. This step was read-only, and nothing was changed.
+- Reported what was missing:
+  - no `project-context.md`;
+  - no recorded readiness verdict;
+  - stories exist as `spec-*.md` files.
+- Ran the readiness gate retroactively against the PRD, architecture, UX design and epics, with commit `02330be` as the baseline.
+- Wrote `readiness-check-retroactive.md` with a note that the check was run after the fact.
+- Verdict **CONCERNS**:
+  - two contradictions: K1 (FR-28 vs AD-9) and K2 (the FR-30 language);
+  - four architecture gaps: A1–A4;
+  - three UX/NFR points: U1–U3.
+
+**What I (the student) did**
+- Asked for the mapping first, then for the retroactive check.
+- Read the report before the commit and gave the commit message.
+- Gave the explicit go-ahead for the commit and the push.
+
+**Problems the AI hit and how they were solved**
+- A content search for "readiness" also matched the local SM-2/SM-3 working file, and one line fragment from it appeared in the tool output.
+- The AI disclosed this.
+- That file is now kept out of content searches. It is still local only and excluded from git (NFR8).
+
+**Verification**
+- Docs only, so no test run.
+- The secrets scan was run as its own step before the commit, with 0 hits.
+
+---
+
+## 2026-12-10 — FR-verifisering mot PRD, med prod-sjekk
+
+*Source: commit `06fa86c` and `.docs/implementation-artifacts/fr-verification.md`.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- Checked FR-1 to FR-32 against the PRD, using code, tests and earlier verification. It changed no code.
+- Proposed a manual prod check for the four FRs that tests alone could not settle: FR-2, FR-7, FR-8 and FR-15.
+- After the student's explicit, one-off approval to write to prod, **ran an automated prod check itself** (Playwright against https://aistudybuddy-plum.vercel.app):
+  - with a new test account;
+  - with a synthetic 3-page PDF (text, table and image) and no real documents.
+- Deleted the test account afterwards and verified read-only that prod had 0 test users, courses, documents and storage objects left.
+- Final result: **29 achieved, 3 partly achieved (FR-1, FR-11, FR-28), 0 not confirmed**, and nothing that has to be fixed before the deadline.
+
+**What I (the student) did**
+- Chose a new test account made by Claude over my own account, and approved the prod write for this one check.
+- **Confirmed FR-15 myself in an ordinary browser** (Chrome, my own account, 2026-12-10):
+  - the progress list updated by itself;
+  - it ended with «Ferdig! Du har 10 kort og 10 spørsmål klare.».
+- Also pointed to the same confirmation from Story 2.2 (13–14 Nov).
+- Approved the report before the commit and the push.
+
+**Problems the AI hit and how they were solved**
+- Two selector errors in the prod script:
+  - The page has two `main` elements (because of cacheComponents), which the fix changed to `main:visible`.
+  - The progress section matched two elements, which the fix changed to the region named «Fremdrift».
+  - Before the second fix, run 2 had already started **one generation more than the one approved**. The AI disclosed this in the report and to the student.
+- In headless Edge, the progress list did not update live, although the job completed.
+  - My manual check in Chrome showed live updates, so this is treated as an artifact of the test environment, with low priority.
+  - The cause has not been investigated.
+  - The report also notes that the e2e test's fallback (reloading the page) would not catch a real fault here.
+
+**Verification**
+- Docs only, so no new test run. The last full run was 2026-12-09: `npm test` 2173/2173, and the e2e run on 2026-12-07 had 28 passed and 2 skipped.
+- The secrets scan was run as its own step before the commit, with 0 hits.
+
+---
+
+## 2026-12-10 — Designvurdering med Impeccable og poleringsrunde 3
+
+*Source: `.docs/implementation-artifacts/design-audit-impeccable.md` (sections 1–8) and the branch `polering-impeccable-a`. No spec.*
+
+**Tool:** Claude Code (Claude Opus 5.5) with the design skill Impeccable 4.13.7 (`critique` and `audit`), recommended by the lecturer.
+
+**What the AI did**
+- Found the official install method (GitHub `pbakaus/impeccable`, and the npm package from the same maintainer) and showed the command and the files it adds before installing.
+- Installed for this project only:
+  - Claude Code only;
+  - without the design hook;
+  - with telemetry turned off.
+- Did not run `/impeccable document`, and wrote no PRODUCT.md or DESIGN.md to the repo.
+  - A PRODUCT.md built from the BMad PRD, DESIGN.md and EXPERIENCE.md was placed in a scratch folder outside the repo.
+  - That way the app was measured against the design we had planned, including its deliberate choice of stock shadcn.
+- Captured 88 screenshots (22 screens, light and dark, at 1280 and 360 px) from a local build against the **dev** database:
+  - with the e2e tests' fake Anthropic server, so no real Claude calls;
+  - with the e2e seed user, deleted afterwards and verified gone.
+- Ran Impeccable's detector on 66 page states and on 169 source files.
+- Had the design review (Impeccable's Assessment A) done by an isolated sub-agent that never saw the detector output, then checked its findings against the code.
+- Wrote the report: critique **26/40**, audit **15/20**, 31 findings, with no P0.
+  - Each finding is marked A (small and safe) or B (wait until after the deadline).
+  - For each A finding, the report gives the files and the effect on existing tests.
+- Then fixed exactly the nine findings in the safe A package that I chose: D1, D2, D3 (A part), D6, D13, D16, D21, D24 and D29.
+- Added the follow-up section to the report, and one entry in `deferred-work.md` for the remaining B findings.
+
+**What I (the student) did**
+- Asked for the install method before installing, and approved it.
+- Set the terms:
+  - no `document` and no new DESIGN.md;
+  - use the BMad design documents as context;
+  - telemetry off;
+  - dev only, no prod.
+- Read the whole report and chose which A findings to fix. The B findings are left until after the deadline, with D12 and D3's B part as the most important ones.
+
+**Problems the AI hit and how they were solved**
+- **D24:** A left chevron did not fit «Om databehandling», which opens a dialog rather than going back. The AI used the report's alternative, an always-visible underline, and said so.
+- **D21:** The quiz's icon map could not be imported across features without breaking the boundary in `features/quiz/index.ts`. The same lucide icons were mapped again in `weak-point-detail-sheet.tsx`.
+- **Screenshots:** The graded short-answer feedback did not appear with the fake server within 60 s, so no screenshot was taken of it.
+- **What the screenshots could not show:** The seed data has only «Ikke sjekket» items, so the green and amber verification badges were checked in code only.
+
+**Verification**
+- Full verification on `polering-impeccable-a` before the commit, with all checks green on the first run:
+  - `npx tsc --noEmit` and `npm run lint`, both clean;
+  - `npm test`: 2173/2173 (115 files);
+  - `npm run test:e2e` in Edge, Firefox and WebKit: 28 passed, 2 skipped.
+- The 2 skips are the desktop check that by design runs in Chromium only. This was the same as before, and no flaky test appeared.
+- Among the passing tests are the axe scan (`a11y.spec.ts`: all screens and states, light and dark at 1280 px and light at 360 px) and `mobile-layout.spec.ts` in all three engines.
+- The secrets scan was run as its own step before each commit.
