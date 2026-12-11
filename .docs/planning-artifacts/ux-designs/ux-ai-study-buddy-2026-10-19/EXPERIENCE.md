@@ -32,7 +32,7 @@ AI Study Buddy is a responsive web app (PRD §7, NFR-5) built with shadcn/ui on 
 
 | Surface | Reached from | Purpose |
 |---|---|---|
-| Landing page (2026-12-11) | `/` for a logged-out visitor | h1 "AI Study Buddy", the lead "Last opp pensum og øv med sammendrag, kort og quiz.", a short trust text (every item shows its source page and is checked against the text; what we cannot find again is marked "Ikke verifisert" with a reason), the real "Verifisert" and "Ikke verifisert" badges as an example, "Logg inn" and "Registrer deg", three numbered steps (Last opp forelesningene / Få studiemateriell / Sjekk kilden) and a note on data processing |
+| Landing page (2026-12-11) | `/` for a logged-out visitor | h1 "AI Study Buddy", the lead "Last opp pensum og øv med sammendrag, kort og quiz.", a short trust text (every item shows its source page and is checked against the text; what we cannot find again is marked "Ikke verifisert"), the real "Verifisert" and "Ikke verifisert" badges as an example, "Logg inn" and "Registrer deg", three numbered steps (Last opp forelesningene / Få studiemateriell / Sjekk kilden) and a note on data processing |
 | Upload | Course page, "Last opp" button | Processing Notice (first time), file selection, file checks, upload and extraction status |
 | Generation settings + progress | Document page once the Document is "Klar" | Detail Level, Output Language, "Lag studiemateriell", job progress per step |
 | Quiz | Document page "Ta quiz"; Course page "Øv på svake punkter" (Tier 2, FR-27) | One Question at a time, feedback after each answer, score at the end |

@@ -44,7 +44,7 @@ export default function Home() {
         <p className="max-w-xl text-muted-foreground">
           Alt du øver på lages fra dine egne filer. Hvert punkt viser hvilken side det kommer
           fra, og vi sjekker innholdet mot teksten. Det vi ikke finner igjen, merkes «Ikke
-          verifisert», med en grunn.
+          verifisert».
         </p>
         <div role="group" aria-label="Eksempel på merkene" className="flex flex-wrap justify-center gap-2">
           <VerificationBadge status="verified" jobEnded editedByUser={false} />

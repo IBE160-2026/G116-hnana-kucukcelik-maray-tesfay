@@ -1187,6 +1187,7 @@ The file states three weaknesses openly:
 - After review, asked for two corrections:
   - the line above the landing page steps was 16 px wider than the text on each side;
   - the date had been written as 2026-12-12 and was changed to 2026-12-11, the day the work was done.
+- After the merge, shortened the landing page's trust text: removed «, med en grunn», and made the same change in EXPERIENCE.md (commit «fix: kortere tillitstekst på landingssiden»).
 
 **Problems the AI hit and how they were solved**
 - **DEV sign-up limit:** A second full Vitest run in the same hour hit dev's sign-up limit, and 16 files failed. That run left 11 test users on dev. The AI deleted all 11 and checked that dev had no test users left.
