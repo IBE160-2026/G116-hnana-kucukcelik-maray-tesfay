@@ -1128,3 +1128,33 @@ Sources per entry: the spec file in `.docs/implementation-artifacts/` named at t
 - The 2 skips are the desktop check that by design runs in Chromium only. This was the same as before, and no flaky test appeared.
 - Among the passing tests are the axe scan (`a11y.spec.ts`: all screens and states, light and dark at 1280 px and light at 360 px) and `mobile-layout.spec.ts` in all three engines.
 - The secrets scan was run as its own step before each commit.
+
+---
+
+## 2026-12-11 — SM-5: brukertest med fem medstudenter
+
+*Source: `.docs/implementation-artifacts/sm5-user-test.md`.*
+
+**Tool:**
+- Claude (Cowork) helped write the test message and sort the answers.
+- Claude Code wrote the file from the text the student approved.
+
+**What the AI did**
+- Helped write the test message on 2026-12-07.
+- Counted the answers, sorted them into themes and wrote an anonymised summary.
+- Wrote none of the answers.
+
+**What I (the student) did**
+- Recruited the five testers, sent them the link and collected their answers.
+- Chose to report the result as "4/5, goal met, with reservations".
+- Approved the anonymised text.
+
+**Problems the AI hit and how they were solved**
+The file states three weaknesses openly:
+- one tester is outside the target group;
+- one yes depends on the price;
+- one answer probably has a typo ("Alt virket feil").
+
+**Verification**
+- Docs only, so no test run.
+- The secrets scan was run as its own step before the commit.
