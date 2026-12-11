@@ -3,15 +3,18 @@ name: AI Study Buddy
 description: Study app that turns a student's own curriculum into checked practice material. Stock shadcn/ui on Next.js + Tailwind 3 (with-supabase starter); this DESIGN.md specifies only the verification-status layer on top.
 status: final
 created: 2026-10-19
-updated: 2026-10-22
+updated: 2026-12-11
 sources:
   - .docs/planning-artifacts/prds/prd-ai-study-buddy-2026-10-16/prd.md
   - .docs/planning-artifacts/architecture/architecture-ai-study-buddy-2026-10-19/ARCHITECTURE-SPINE.md
 colors:
-  # All shadcn tokens (background, foreground, primary, secondary, muted, accent,
-  # card, popover, border, input, ring, destructive) inherit the starter's
-  # default palette unchanged. Only the verification states are added.
+  # All other shadcn tokens (background, foreground, secondary, muted, accent,
+  # card, popover, border, input, destructive) inherit the starter's default
+  # palette unchanged. 2026-12-11 (Minimal+): primary and ring are one blue
+  # accent colour. The verification states are added.
   # [ASSUMPTION] values from the Tailwind default palette.
+  primary: '#1D4ED8'                 # blue-700, white text (6.70:1); ring follows
+  primary-dark: '#93B4FD'            # light blue, near-black #0A0A0A text (9.60:1)
   status-verified: '#047857'          # emerald-700
   status-verified-bg: '#ECFDF5'       # emerald-50
   status-unverified: '#78350F'        # amber-900
@@ -65,11 +68,12 @@ components:
 
 AI Study Buddy has no brand design of its own. It uses the shadcn/ui look from the `with-supabase` starter as it ships: the neutral default palette, the starter's font, and the standard radii, plus light and dark mode. The product's character comes from the copy (see `EXPERIENCE.md` Voice and Tone) and from one visual layer that is specific to the product: how the trust status of every AI-generated item is shown.
 
-Restyling shadcn components or adding brand colors goes against this spec. The defaults are the contract.
+Restyling shadcn components or adding brand colors goes against this spec. The defaults are the contract, with one exception since 2026-12-11: the primary colour is blue (see Change log).
 
 ## Colors
 
-- **All shadcn tokens** inherit the starter's default palette with no overrides.
+- **All shadcn tokens** inherit the starter's default palette with no overrides, except `--primary` and `--ring`.
+- **Primary blue** (2026-12-11): `{colors.primary}` with white text in light mode, `{colors.primary-dark}` with near-black text in dark mode. It marks the main action on a screen (filled buttons such as "Ta quiz" and "Logg inn"), the focus ring, the native radio buttons and the landing page's step numbers. It is never used for status: green stays "Verifisert" only, amber "Ikke verifisert" only. `--muted-foreground`, `--destructive`, `--destructive-text` and `.muted-surface` are unchanged.
 - **Verification green** (`{colors.status-verified}` on `{colors.status-verified-bg}`) is used only on the "Verifisert" badge. It is never used on buttons, success toasts, quiz feedback, or decoration, so green keeps the single meaning "checked against the source".
 - **Verification amber** (`{colors.status-unverified}` on `{colors.status-unverified-bg}`, with `{colors.status-unverified-border}` as the card's left border) is used only for "Ikke verifisert". It is amber and not `destructive` red, because an unverified item is a caution and not an error.
 - **"Sjekkes" and "Ikke sjekket"** use shadcn's `secondary` and `outline` badges and add no color of their own. They are neutral states.
@@ -83,10 +87,12 @@ Measured contrast (WCAG 2.x):
 | Unverified badge text on its background | 8.15:1 | 12.03:1 | 4.5 |
 | Unverified reason on the card | 9.07:1 | 15.98:1 | 4.5 |
 | Unverified left border against the card | 5.02:1 | 3.96:1 | 3.0 |
+| Primary button text on primary (2026-12-11) | 6.70:1 | 9.60:1 | 4.5 |
+| Primary as text or ring on the background | 6.70:1 | 9.60:1 | 4.5 |
 
 ## Typography
 
-Inherited from the starter. The unverified reason is set at body size (`text-sm`), not caption size, because it is content the user has to read.
+Inherited from the starter (Geist). Since 2026-12-11 the large headings (the landing page h1 and the Document page h1) use `tracking-tight` and a larger step of the ramp (`text-4xl`/`sm:text-5xl` on the landing page, `text-3xl` on the Document page), and section headings on the finished Document page are `text-lg font-semibold`. No new font. The unverified reason is set at body size (`text-sm`), not caption size, because it is content the user has to read.
 
 ## Layout & Spacing
 
@@ -129,8 +135,19 @@ The product-specific components are combinations of these:
 
 | Do | Don't |
 |---|---|
-| Use shadcn components and tokens unchanged | Introduce brand colors, custom fonts, or custom radii |
+| Use shadcn components and tokens unchanged (the blue primary is the one exception) | Introduce more brand colors, custom fonts, or custom radii |
+| Use the blue primary for the main action and focus | Use the blue primary for status or quiz feedback |
 | Show every verification state and quiz verdict as an icon and text | Signal status or right/wrong with color alone |
 | Use amber for "Ikke verifisert" | Use `destructive` red for unverified items. They are a caution, not an error |
 | Reserve green for "Verifisert" | Use the verification green on buttons, toasts, or quiz feedback |
 | Show the unverified reason in full, at body size | Put the reason only in a tooltip |
+
+## Change log
+
+### 2026-12-11: one accent colour (Minimal+)
+
+The spec said "no accent colour": every shadcn token unchanged, colour only for verification status. That is replaced by one accent colour, a blue `--primary` (and `--ring`) in both themes.
+
+Why: the course lecturer puts weight on design. Five design directions were sketched on 2026-12-11 (Minimal+, Kildefokus, Lesesal, Kveldsøkt, Plakat; see `.docs/planning-artifacts/ux-designs/design-directions-2026-12-11/`), and the student chose Minimal+: closest to the current app, keeps the study-material layout, lowest risk. The agent had recommended Kildefokus.
+
+What stays: the status colours and their rules, `--muted-foreground`, `--destructive`, `--destructive-text`, `.muted-surface`, the radii and Geist. The landing page and the Document page layout changes are described in `EXPERIENCE.md`.
