@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kildefokus — Landingsside</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>
+(function(){var q=new URLSearchParams(location.search).get("theme");var d=document.documentElement;
+d.dataset.theme=q||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+document.addEventListener("click",function(e){var b=e.target.closest("[data-toggle-theme]");if(!b)return;
+d.dataset.theme=d.dataset.theme==="dark"?"light":"dark";});})();
+</script>
+</head>
+<body>
+<header class="top"><div class="wrap top-row"><a class="logo" href="#">AI Study Buddy</a><button type="button" class="btn btn-ghost btn-icon" data-toggle-theme aria-label="Velg fargetema"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></button></div></header>
+<main class="wrap">
+<section class="hero">
+  <div class="hero-text">
+    <h1>AI Study Buddy</h1>
+    <p class="claim">Hvert kort viser hvor det kommer fra.</p>
+    <p>Last opp pensum og øv med sammendrag, kort og quiz. Alt du øver på lages fra dine egne filer. Hvert punkt viser hvilken side det kommer fra, og vi sjekker innholdet mot teksten. Det vi ikke finner igjen, merkes «Ikke verifisert», med en grunn.</p>
+    <div class="cta"><a class="btn btn-primary btn-lg" href="#">Logg inn</a><a class="btn btn-outline btn-lg" href="#">Registrer deg</a></div>
+  </div>
+  <figure class="proof" aria-label="Eksempel: et kort og siden det kommer fra" style="margin:0">
+    <div class="proof-item"><div class="item-head"><p class="item-text">En primærnøkkel identifiserer hver rad i en tabell entydig og kan aldri være tom.</p><span class="badge badge-ok"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>Verifisert</span></div><p class="source"><span class="source-label">Kilde:</span> <a class="chip" href="#" aria-label="s. 12, åpne side 12"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 12</a></p></div>
+    <p class="proof-link"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>Trykk på kilden, og siden åpnes ved siden av kortet</p>
+    <div class="page"><span class="page-no">uke5-datamodellering.pdf · side 12</span><p><mark>En primærnøkkel er en kolonne, eller en kombinasjon av kolonner, som entydig identifiserer hver rad.</mark> Verdien kan ikke være NULL.</p></div>
+  </figure>
+</section>
+<ul class="legend">
+  <li><span class="badge badge-ok"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>Verifisert</span><p>Vi fant innholdet igjen i teksten din, på siden kilden viser.</p></li>
+  <li><span class="badge badge-warn"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Ikke verifisert</span><p>Vi fant det ikke igjen. Du ser hvorfor, og kan sjekke siden selv.</p></li>
+  <li><span class="chip" style="text-decoration:none"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 12</span><p>Hvert punkt, kort og spørsmål har en kilde. Ett trykk viser siden.</p></li>
+</ul>
+<p class="foot notice">Filene behandles av en ekstern KI-tjeneste. Du får lese mer om det før første opplasting.</p>
+</main>
+</body>
+</html>

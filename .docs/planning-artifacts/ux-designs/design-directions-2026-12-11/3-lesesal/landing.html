@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesesal — Landingsside</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>
+(function(){var q=new URLSearchParams(location.search).get("theme");var d=document.documentElement;
+d.dataset.theme=q||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+document.addEventListener("click",function(e){var b=e.target.closest("[data-toggle-theme]");if(!b)return;
+d.dataset.theme=d.dataset.theme==="dark"?"light":"dark";});})();
+</script>
+</head>
+<body>
+<header class="top"><div class="wrap top-row"><a class="logo" href="#">AI Study Buddy</a><button type="button" class="btn btn-ghost btn-icon" data-toggle-theme aria-label="Velg fargetema"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></button></div></header>
+<main class="wrap">
+<section class="hero">
+  <h1>AI Study Buddy</h1>
+  <p class="lead">Last opp pensum og øv med sammendrag, kort og quiz.</p>
+  <p class="muted">Alt du øver på lages fra dine egne filer. Hvert punkt viser hvilken side det kommer fra, og vi sjekker innholdet mot teksten. Det vi ikke finner igjen, merkes «Ikke verifisert», med en grunn.</p>
+  <p class="trustline"><span class="badge badge-ok"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>Verifisert</span><span class="badge badge-warn"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Ikke verifisert</span></p>
+  <div class="cta"><a class="btn btn-primary btn-lg" href="#">Logg inn</a><a class="btn btn-outline btn-lg" href="#">Registrer deg</a></div>
+</section>
+<section class="how" aria-labelledby="how-h"><h2 id="how-h">Slik fungerer det</h2>
+<dl><dt>Last opp forelesningene</dt><dd>PDF eller tekst, opptil 150 sider per fil.</dd><dt>Få studiemateriell</dt><dd>Sammendrag, nøkkelbegreper, kort og quiz, på norsk eller engelsk.</dd><dt>Sjekk kilden</dt><dd>Trykk på «s. 12» og se siden punktet kommer fra.</dd></dl></section>
+<p class="foot notice">Filene behandles av en ekstern KI-tjeneste. Du får lese mer om det før første opplasting.</p>
+</main>
+</body>
+</html>
