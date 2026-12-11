@@ -3,7 +3,7 @@ name: AI Study Buddy
 description: Experience spine for the verification layer, UI voice and the upload / quiz / source view screens.
 status: final
 created: 2026-10-19
-updated: 2026-10-22
+updated: 2026-12-11
 scope: 'Narrow: verification-state display, UI voice (PRD OQ3), key screens upload / quiz / source view. Other surfaces are built from the PRD and the shadcn defaults.'
 sources:
   - .docs/planning-artifacts/prds/prd-ai-study-buddy-2026-10-16/prd.md
@@ -32,6 +32,7 @@ AI Study Buddy is a responsive web app (PRD §7, NFR-5) built with shadcn/ui on 
 
 | Surface | Reached from | Purpose |
 |---|---|---|
+| Landing page (2026-12-11) | `/` for a logged-out visitor | h1 "AI Study Buddy", the lead "Last opp pensum og øv med sammendrag, kort og quiz.", a short trust text (every item shows its source page and is checked against the text; what we cannot find again is marked "Ikke verifisert" with a reason), the real "Verifisert" and "Ikke verifisert" badges as an example, "Logg inn" and "Registrer deg", three numbered steps (Last opp forelesningene / Få studiemateriell / Sjekk kilden) and a note on data processing |
 | Upload | Course page, "Last opp" button | Processing Notice (first time), file selection, file checks, upload and extraction status |
 | Generation settings + progress | Document page once the Document is "Klar" | Detail Level, Output Language, "Lag studiemateriell", job progress per step |
 | Quiz | Document page "Ta quiz"; Course page "Øv på svake punkter" (Tier 2, FR-27) | One Question at a time, feedback after each answer, score at the end |
@@ -127,7 +128,7 @@ Q&A Answers are grounded before they are shown (AD-12), so they only ever show "
 | Job already running | Document page | "Lag studiemateriell" is hidden while the Document has a `queued` or `running` job. |
 | Job stale | Document page | A `running` job whose `heartbeat_at` is more than 6 minutes old is shown as failed, with the message "tidsgrense – prøv igjen" and a "Prøv igjen" button (AD-6). |
 | Job failed | Document page | The stored `failure_reason`, with "Prøv igjen". Finished kinds stay usable. |
-| Job completed | Document page | "Ferdig! Du har N kort og M spørsmål klare." |
+| Job completed | Document page | "Ferdig! Du har N kort og M spørsmål klare." (with "N ikke verifisert." when grounding found any). Since 2026-12-11 the page is ordered for the next step: this sentence and a large primary "Ta quiz" at the top; then "Studiemateriell" as a list ("Åpne …" links with counts where the page already has them, "Åpne spørsmålene", "Spør dokumentet") next to "Fra sammendraget" with up to two example points, the first unverified one before the first verified one, each with badge, reason and source chip; then "Fremdrift" (without repeating the sentence) and the "Lag på nytt" form. While a job is queued, running or failed, the page keeps the earlier order. |
 | Regeneration would overwrite edits (Tier 2) | Document page | An `AlertDialog`: "Du har redigert N elementer som blir erstattet. Fortsette?" Confirming starts the job, or retries it, with the confirmation flag (AD-11). |
 | Quiz loading | Quiz | A `Skeleton` in the shape of a question. |
 | Submitting an answer | Quiz | Applies to both question types, because the verdict comes from the server (AD-9). The "Svar" button is `aria-disabled` and shows "Sjekker …", or "Vurderer svaret ditt …" for a short answer, and the `Textarea` becomes `readOnly`. After 10 seconds, the line "Dette tar litt lenger tid enn vanlig." appears next to the button. |
@@ -221,3 +222,12 @@ Failure: the evaluation of question 7 fails. The message appears under "Svar", h
 4. **Climax:** the score screen says "Svake punkter: 7 → 3". She can see her progress.
 
 Failure: none of her Weak Points are left. The button is disabled, with "Ingen svake punkter akkurat nå. Bra jobba!"
+
+## Change log
+
+### 2026-12-11: Minimal+ landing page and Document page order
+
+The student chose design direction Minimal+ from the five sketched on 2026-12-11 (`.docs/planning-artifacts/ux-designs/design-directions-2026-12-11/`). Two surfaces change behaviour or content; the visual side (one blue primary colour) is in `DESIGN.md`.
+
+- **Landing page:** now explains what the app does and why it can be trusted (source page and checking), with the two real badges as an example, three numbered steps and a note on data processing. The h1 and the button names "Logg inn" and "Registrer deg" are unchanged. The lead now says "sammendrag, kort og quiz", the app's own words, instead of "oppsummeringer, flashcards og quiz".
+- **Document page after a completed job:** the completion sentence and "Ta quiz" come first, then the study material and two example points, then progress and "Lag på nytt" (see State Patterns, "Job completed"). All texts and button names are unchanged, and the single polite live region still announces the steps and the completion sentence.

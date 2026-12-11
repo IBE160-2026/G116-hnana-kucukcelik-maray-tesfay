@@ -1158,3 +1158,47 @@ The file states three weaknesses openly:
 **Verification**
 - Docs only, so no test run.
 - The secrets scan was run as its own step before the commit.
+
+---
+
+## 2026-12-11 — Designretninger og Minimal+
+
+*Source: `.docs/planning-artifacts/ux-designs/design-directions-2026-12-11/` (README with the «Valg» section), the change logs in DESIGN.md and EXPERIENCE.md, and the branch `design-minimal-pluss`. No spec.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- Sketched five design directions as static pages with screenshots: Minimal+, Kildefokus, Lesesal, Kveldsøkt and Plakat.
+  - Each one has a landing page and a Document page.
+  - The README has contrast tables and detector results.
+  - The AI recommended Kildefokus.
+- Built Minimal+ in the app:
+  - **Blue primary colour.** #1D4ED8 with white text in light mode (6.70:1), and a lighter blue with near-black text in dark mode (9.60:1). The focus ring and the native radio buttons follow it. The muted text, destructive and status colours are unchanged.
+  - **New landing page.** h1, lead and trust text, the two real verification badges as an example, «Logg inn» / «Registrer deg» unchanged, three numbered steps and a note on data processing.
+  - **Document page after a completed job.** The completion text and a large «Ta quiz» come first. Then the studiemateriell list and two example points «Fra sammendraget» (one unverified, one verified). Fremdrift and «Lag på nytt» are at the bottom. Running and failed jobs look as before.
+- Added one test file, `tests/unit/minimal-plus.test.tsx` (9 tests). No existing test was changed.
+- Took screenshots of the real app from a local build against **dev**, with the e2e fake Anthropic server. The seed user was deleted afterwards and verified gone.
+- Updated DESIGN.md and EXPERIENCE.md with dated change-log entries.
+
+**What I (the student) did**
+- Chose Minimal+ over the AI's recommendation. It is closest to today's app, keeps the studiemateriell list, and is the lowest risk before the deadline.
+- Set a stop rule: keep the old design if it was not done and green in all tests by 2026-12-12 at 20:00.
+- Looked at the screenshots and approved them before any commit.
+- After review, asked for two corrections:
+  - the line above the landing page steps was 16 px wider than the text on each side;
+  - the date had been written as 2026-12-12 and was changed to 2026-12-11, the day the work was done.
+
+**Problems the AI hit and how they were solved**
+- **DEV sign-up limit:** A second full Vitest run in the same hour hit dev's sign-up limit, and 16 files failed. That run left 11 test users on dev. The AI deleted all 11 and checked that dev had no test users left.
+- **Third full run:** 113/116 files passed. The 3 failures came from dev, not the code: the sign-up limit, a network error with no code, and a 30 s timeout. Run again on their own, the 3 files passed (43/43 tests).
+- **Side effect of the blue colour:** Parts that already used `primary` also turned blue, such as the source chips, «Neste» and the radio rings. This is noted, not hidden.
+
+**Verification**
+- `npx tsc --noEmit` and `npm run lint`: clean.
+- `npm test`: 2173/2173 on the first run, before the new test file was added. Full runs after that are described above.
+- `npm run test:e2e` in Edge, Firefox and WebKit: 28 passed, 2 skipped. The 2 skips are the same Chromium-only checks as before.
+- After the two corrections:
+  - tsc and lint clean;
+  - `tests/unit/minimal-plus.test.tsx` 9/9 (the full suite was not run again, because of the dev limit);
+  - the landing page re-shot at 1280 light.
+- The secrets scan was run as its own step before each commit.
