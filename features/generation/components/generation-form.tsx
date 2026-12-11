@@ -179,6 +179,7 @@ export function GenerationForm({
               <label key={option.value} className="flex items-center gap-2 text-sm">
                 <input
                   type="radio"
+                  className="accent-primary"
                   name="detailLevel"
                   value={option.value}
                   checked={detailLevel === option.value}
@@ -199,6 +200,7 @@ export function GenerationForm({
               <label key={option.value} className="flex items-center gap-2 text-sm">
                 <input
                   type="radio"
+                  className="accent-primary"
                   name="outputLanguage"
                   value={option.value}
                   checked={outputLanguage === option.value}

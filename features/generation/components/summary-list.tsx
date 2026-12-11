@@ -88,6 +88,53 @@ export function SummaryList({ sections }: { sections: SummarySectionView[] }) {
   );
 }
 
+export type ExamplePoint = { point: SummaryPointView; lang: ContentLanguage };
+
+/**
+ * Minimal+ (2026-12-11): up to two example points for the Document page,
+ * the first unverified point (if any) before the first verified one, so the
+ * badge, the reason and the source chip are shown where the student starts.
+ * Points that are neither (not checked, still checking) are not picked.
+ */
+export function pickExamplePoints(sections: readonly SummarySectionView[]): ExamplePoint[] {
+  const all = sections.flatMap((section) =>
+    section.points.map((point) => ({ point, lang: section.lang })),
+  );
+  return (["unverified", "verified"] as const)
+    .map((status) => all.find((entry) => entry.point.verificationStatus === status))
+    .filter((entry): entry is ExamplePoint => entry !== undefined);
+}
+
+/**
+ * One summary point as a card outside the summary page (Minimal+: the
+ * Document page's examples): the same content as in SummaryList, with the
+ * source chip wired to the page's SourceView, but no "Rediger" / "Slett".
+ */
+export function SummaryPointPreview({ point, lang }: ExamplePoint) {
+  const cardClass = itemCardClass(
+    point.verificationStatus === "unverified",
+    "flex flex-col gap-2 p-4",
+  );
+  const pinned = (
+    <div lang={lang} className={cardClass}>
+      <SummaryPointContent
+        point={point}
+        lang={lang}
+        chip={<ItemSourceChip sourcePages={point.sourcePages} />}
+      />
+    </div>
+  );
+  return (
+    <li lang={lang} className={cardClass}>
+      <SummaryPointContent
+        point={point}
+        lang={lang}
+        chip={<ItemSourceChip sourcePages={point.sourcePages} item={pinned} />}
+      />
+    </li>
+  );
+}
+
 /** One point's card content: text, badge, reason, source chip and actions. */
 function SummaryPointContent({
   point,

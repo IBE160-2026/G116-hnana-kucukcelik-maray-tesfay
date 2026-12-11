@@ -36,7 +36,22 @@ export function StartQuizItem({
   );
 }
 
-function StartQuizForm({ documentId }: { documentId: string }) {
+/**
+ * Minimal+ (2026-12-11): the same "Ta quiz" form as a large primary button
+ * at the top of the Document page once the job is done (not in a list).
+ */
+export function StartQuizButton({
+  documentId,
+  questionCount,
+}: {
+  documentId: string;
+  questionCount: number;
+}) {
+  if (questionCount <= 0) return null;
+  return <StartQuizForm documentId={documentId} size="lg" />;
+}
+
+function StartQuizForm({ documentId, size }: { documentId: string; size?: "lg" }) {
   // A ref, not `pending`: two quick clicks before React re-renders must not
   // both submit (each would create an attempt). Set on the submitting click,
   // cleared when the action has settled without navigating (as the
@@ -65,6 +80,7 @@ function StartQuizForm({ documentId }: { documentId: string }) {
     <form action={formAction} className="flex flex-col items-start gap-2">
       <Button
         type="submit"
+        size={size}
         className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         aria-disabled={pending || undefined}
         onClick={(event) => {

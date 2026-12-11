@@ -71,4 +71,4 @@ export {
 export { AnswerFeedback, QuizSession } from "./quiz-session";
 export type { QuizScore, SessionQuestion, ShownFeedback } from "./quiz-session";
 export { QuizSkeleton } from "./quiz-skeleton";
-export { StartQuizItem } from "./start-quiz-button";
+export { StartQuizButton, StartQuizItem } from "./start-quiz-button";

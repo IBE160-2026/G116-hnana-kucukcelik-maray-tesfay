@@ -48,6 +48,7 @@ export {
   GENERATION_STEPS,
   STEP_LABELS,
   STEP_ROUTES,
+  completionText,
   stepHref,
   stepStates,
 } from "./steps";
@@ -59,7 +60,8 @@ export type {
   MaterialStep,
   StepState,
 } from "./steps";
-export { SummaryList } from "./components/summary-list";
+export { SummaryList, SummaryPointPreview, pickExamplePoints } from "./components/summary-list";
+export type { ExamplePoint } from "./components/summary-list";
 export { KeyConceptList } from "./components/key-concept-list";
 export { EMPTY_FLASHCARDS, FlashcardList } from "./components/flashcard-list";
 export { EMPTY_QUESTIONS, QuestionList } from "./components/question-list";

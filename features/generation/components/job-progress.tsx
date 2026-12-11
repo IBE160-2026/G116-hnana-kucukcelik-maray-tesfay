@@ -85,6 +85,7 @@ export function JobProgress({
   serverNow,
   counts = null,
   grounding = null,
+  completionShownAbove = false,
 }: {
   job: JobRow;
   documentId: string;
@@ -93,6 +94,13 @@ export function JobProgress({
   counts?: MaterialCounts | null;
   /** The job's unverified count, read by the server once grounding is done. */
   grounding?: GroundingSummary | null;
+  /**
+   * Minimal+ (2026-12-11): the Document page shows the completion text at
+   * the top for a completed job, so the status line here is left out while
+   * the job is completed (it comes back if a new run starts before the
+   * refresh). The live region still announces as before.
+   */
+  completionShownAbove?: boolean;
 }) {
   const router = useRouter();
   const headingId = useId();
@@ -277,9 +285,11 @@ export function JobProgress({
       <h2 id={headingId} className="text-base font-medium">
         Fremdrift
       </h2>
-      <p className="font-medium">
-        {statusLineText(view.status, row.planned_steps, counts, grounding)}
-      </p>
+      {!(completionShownAbove && view.status === "completed") && (
+        <p className="font-medium">
+          {statusLineText(view.status, row.planned_steps, counts, grounding)}
+        </p>
+      )}
       <ul className="flex flex-col gap-1">
         {view.steps.map((step) => {
           const href = step.state === "done" ? stepHref(documentId, step.step) : null;
