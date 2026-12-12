@@ -1203,3 +1203,48 @@ The file states three weaknesses openly:
   - `tests/unit/minimal-plus.test.tsx` 9/9 (the full suite was not run again, because of the dev limit);
   - the landing page re-shot at 1280 light.
 - The secrets scan was run as its own step before each commit.
+
+---
+
+## 2026-12-12 — Appen flyttet inn i gruppe-repoet
+
+*Source: the branch `flytt-aistudybuddy` in the group repo `IBE160-2026/G116-hnana-kucukcelik-maray-tesfay`, and the session log in `.logs/yonatan/`. No spec.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- Checked the group repo, which is the one tagged at submission on 2026-12-15.
+  - It held only 7 early commits: the first product brief, the lecturer's feedback, the session-log skill and two files the lecturer added.
+  - The app and its 123 commits were only in the private repo `yonatan988/aistudybuddy`.
+- Read the group repo's `CLAUDE.md`, session-log skill, README, `technology.md` and the product-brief feedback. Compared their logging rules with what this repo already has.
+- Ran a trial merge in a separate clone (`--allow-unrelated-histories --no-ff --no-commit`), then aborted it.
+  - 804 files came in without conflict.
+  - Two files conflicted: `README.md` and `.gitignore`.
+  - None of the group repo's files were changed or removed.
+- Scanned what would be pushed, and the whole history of both repos, for keys, tokens, passwords and `.env` files. Only names, paths and commits were printed, never values.
+- Did the merge on the branch `flytt-aistudybuddy` and resolved the conflicts:
+  - `README.md`: this repo's README first, then the group's original README word for word under «## Om gruppen (opprinnelig README)»;
+  - `.gitignore`: this repo's file first, then the group's word for word under a comment line.
+
+**What I (the student) did**
+- Asked the AI to compare the group repo with this repo, and read the finding that the app was missing from the group repo.
+- Asked for a read-only trial first. Then approved the plan and the way the two conflicts were resolved.
+- Decided that the Supabase prod project ref can stay in the repo, for the same reason as in Story 7.3: it is part of the public URL.
+- Decided that no `.logs` files are written after the fact for earlier work. The session log is used from this session on.
+- The push to the group repo waits until I have seen the result.
+
+**Problems the AI hit and how they were solved**
+- The trial merge stopped because the new clone had no git identity. The AI set name and email in that clone only, with the same values as this repo.
+- Git Bash turned `origin/main:.gitignore` into a Windows path. This was solved with `MSYS_NO_PATHCONV=1`.
+- The group repo expects session logs in `.logs/<user>/`, while this repo has logged AI use in `.docs/ai-use-log.md`. Earlier work stays in the AI use log, and the session log starts with this session.
+
+**Verification**
+- After the merge:
+  - 811 tracked files and 131 commits (7 + 123 + the merge);
+  - the five other group files are unchanged;
+  - compared with aistudybuddy `main` (`e8d4fd7`), there are only additions: 7 files, 693 lines;
+  - the merge commit's first parent is the group repo's `main`, so the push needs no force.
+- The secrets scan was run as its own step after the merge and again at the end.
+  - No real key, no token and no `.env` file in the files or the history (only `.env.example`).
+  - The hits were test values in `tests/` and the Supabase prod project ref.
+- The code is byte for byte the code in aistudybuddy `e8d4fd7`, which was verified on 2026-12-11 (see the Minimal+ entry), so the tests were not run again.
