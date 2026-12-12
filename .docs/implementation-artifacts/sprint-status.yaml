@@ -1,0 +1,85 @@
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created, ready for development
+#   - in-progress: Developer actively working on implementation
+#   - review: Implementation complete, ready for review
+#   - done: Story completed
+
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+
+# Action Item Status:
+#   - open: Committed during a retrospective, not yet addressed
+#   - in-progress: Actively being worked on
+#   - done: Completed
+
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when its first story starts (via build's sprint sync)
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates the next story after the previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Retrospective appends its action items to action_items; the status view surfaces open ones
+generated: 10-27-2026 17:40
+last_updated: 11-14-2026 16:48
+project: AI Study Buddy
+project_key: NOKEY
+tracking_system: file-system
+story_location: .docs/implementation-artifacts
+development_status:
+  epic-1: done
+  1-1-registrering-og-innlogging-på-et-oppsatt-prosjekt: done
+  1-2-opprette-og-administrere-kurs: done
+  1-3-varsel-om-databehandling-før-første-opplasting: done
+  1-4-laste-opp-pdf-er-og-få-teksten-hentet-ut-side-for-side: done
+  1-5-tekstfiler-skannede-pdf-er-og-språkgjenkjenning: done
+  1-6-slette-dokumenter: done
+  epic-1-retrospective: optional
+
+  epic-2: done
+  2-1-velge-innstillinger-og-generere-sammendrag: done
+  2-2-følge-fremdriften-og-prøve-igjen-når-noe-feiler: done
+  2-3-nøkkelbegreper-og-flashcards: done
+  2-4-generere-quiz: done
+  2-5-kvalitetssjekk-og-verifiseringsmerker: done
+  2-6-åpne-kildesiden: done
+  epic-2-retrospective: optional
+
+  epic-3: done
+  3-1-repetere-flashcards-for-et-dokument: done
+  3-2-ta-quiz-med-flervalgsspørsmål: done
+  3-3-kortsvar-med-tilbakemelding-fra-ai: done
+  3-4-se-svake-punkter-i-kurset: done
+  epic-3-retrospective: optional
+
+  epic-4: done
+  4-1-redigere-studiemateriell: done
+  4-2-slette-enkeltelementer: done
+  epic-4-retrospective: optional
+
+  epic-5: done
+  5-1-regenerere-én-type-materiell: done
+  5-2-quiz-med-bare-svake-punkter: done
+  5-3-quizhistorikk-og-utvikling-i-svake-punkter: done
+  5-4-repetisjon-for-et-helt-kurs: done
+  5-5-fungerer-på-mobilbredde: done
+  epic-5-retrospective: optional
+
+  epic-6: done
+  6-1-stille-spørsmål-om-et-dokument: done
+  6-2-oppfølgingsspørsmål-i-samme-økt: done
+  epic-6-retrospective: optional
+
+  epic-7: done
+  7-1-slette-kontoen-min: done
+  7-2-bedre-tilgjengelighet: done
+  7-3-kostnads-og-kvalitetsoversikt-per-generering: done
+  epic-7-retrospective: optional

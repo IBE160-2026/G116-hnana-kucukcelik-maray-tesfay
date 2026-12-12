@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opplasting – nøkkelskjerm</title>
+<style>
+/*
+  KEY SCREEN: Upload (course page IBE160) + Processing Notice + generation progress
+  Governing spine sections:
+    DESIGN.md      Components: Upload dropzone, Document card, Generation progress; Colors; Layout & Spacing (max-w-3xl)
+    EXPERIENCE.md  Information Architecture (Upload, Generation settings + progress)
+                   Component Patterns: Upload dropzone, Document card, Generation progress
+                   State Patterns: Processing Notice not acknowledged, Rejected file, Extracting, Scanned PDF, Job running
+                   Voice and Tone (scanned-PDF text, toast), Key Flows: Flow 1 steps 1-3, 5 + Failure
+  Mock only: stock shadcn/ui neutral light tokens. The spine is the contract.
+*/
+:root{
+  --background:#FFFFFF;--foreground:#0A0A0A;--card:#FFFFFF;--muted:#F5F5F5;--muted-foreground:#737373;
+  --border:#E5E5E5;--primary:#171717;--primary-foreground:#FAFAFA;--secondary:#F5F5F5;
+  --destructive:#EF4444;--destructive-text:#DC2626;
+  --radius:0.5rem;--radius-sm:0.375rem;
+  --status-verified:#047857;--status-verified-bg:#ECFDF5;
+  --status-unverified:#78350F;--status-unverified-bg:#FEF3C7;--status-unverified-border:#B45309;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#EAEAEA;color:var(--foreground);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px;line-height:1.5;padding:32px 16px}
+.sheet-title{max-width:1100px;margin:0 auto 12px;font-size:13px;color:#525252}
+.sheet-title b{color:var(--foreground)}
+section.mock{max-width:1100px;margin:0 auto 48px}
+/* browser frame */
+.browser{background:var(--background);border:1px solid #D4D4D4;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.chrome{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#F5F5F5;border-bottom:1px solid var(--border)}
+.dot{width:11px;height:11px;border-radius:50%;background:#D4D4D4}
+.url{flex:1;margin-left:12px;background:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 10px;font-size:12px;color:var(--muted-foreground)}
+.app-header{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 24px;border-bottom:1px solid var(--border)}
+.app-header .brand{font-weight:600}
+.app-header .user{font-size:13px;color:var(--muted-foreground)}
+.main{max-width:768px;margin:0 auto;padding:32px 24px 40px;position:relative}
+h1{font-size:24px;line-height:32px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:18px;line-height:28px;font-weight:600;margin:0}
+h3{font-size:14px;font-weight:600;margin:0}
+.lead{color:var(--muted-foreground);margin:0 0 24px}
+.muted{color:var(--muted-foreground)}
+.small{font-size:12px}
+/* shadcn primitives */
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;border-radius:var(--radius-sm);font:inherit;font-size:14px;font-weight:500;border:1px solid transparent;cursor:pointer;white-space:nowrap}
+.btn svg{width:16px;height:16px}
+.btn-primary{background:var(--primary);color:var(--primary-foreground)}
+.btn-outline{background:var(--background);border-color:var(--border);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.btn-sm{height:32px;padding:0 12px;font-size:13px}
+.btn-link{background:none;border:0;padding:0;height:auto;color:var(--foreground);text-decoration:underline;text-underline-offset:4px;font-size:13px}
+.badge{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:2px 10px;font-size:12px;font-weight:600;line-height:16px;border:1px solid transparent;white-space:nowrap}
+.badge svg{width:12px;height:12px}
+.badge-secondary{background:var(--secondary);color:var(--foreground)}
+.badge-outline{border-color:var(--border);color:var(--foreground)}
+.badge-destructive{background:var(--destructive);color:#FAFAFA}
+.progress{height:8px;border-radius:999px;background:#E5E5E5;overflow:hidden}
+.progress>span{display:block;height:100%;background:var(--primary)}
+.icon{width:16px;height:16px;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{animation:spin 1s linear infinite}
+/* dropzone */
+.dropzone{border:2px dashed var(--border);border-radius:var(--radius);padding:32px 24px;text-align:center;background:var(--card)}
+.dropzone p{margin:8px 0 0}
+.dropzone.disabled{opacity:.5}
+.disabled-line{margin:8px 0 0;font-size:14px}
+.field-errors{margin:12px 0 0;padding:0;list-style:none}
+.field-errors li{display:flex;gap:8px;align-items:flex-start;color:var(--destructive-text);font-size:14px}
+.files{display:grid;gap:12px;margin-top:24px}
+.doc-card{padding:16px}
+.doc-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.doc-name{display:flex;gap:10px;align-items:flex-start}
+.doc-name svg{margin-top:2px;color:var(--muted-foreground)}
+.doc-actions{display:flex;gap:8px;margin-top:12px}
+.row-between{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.section-label{display:flex;justify-content:space-between;align-items:center;margin:32px 0 12px}
+.meta-link{font-size:13px}
+/* dialog */
+.overlay{position:absolute;inset:0;background:rgba(0,0,0,.8)}
+.stage{position:relative}
+.dialog{position:absolute;left:50%;top:72px;transform:translateX(-50%);width:min(512px,calc(100% - 32px));background:var(--background);border:1px solid var(--border);border-radius:var(--radius);padding:24px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.dialog .close{position:absolute;right:16px;top:16px;color:var(--muted-foreground)}
+.dialog p{margin:8px 0 0}
+.placeholder{border:1px dashed #A3A3A3;border-radius:var(--radius-sm);padding:12px;background:var(--muted);color:#525252;font-style:italic;margin-top:12px}
+.dialog-footer{display:flex;justify-content:flex-end;margin-top:24px}
+/* generation progress */
+.steps{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px}
+.steps li{display:flex;align-items:center;gap:10px}
+.steps .state{color:var(--muted-foreground)}
+.steps .open{margin-left:auto}
+.toast{position:absolute;right:24px;bottom:24px;width:340px;background:var(--background);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;box-shadow:0 4px 12px rgba(0,0,0,.1);font-size:13px;font-weight:500}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.note{font-size:12px;color:#525252;margin:8px 0 0}
+</style>
+</head>
+<body>
+
+<!-- ===================== 1. Upload, notice acknowledged ===================== -->
+<p class="sheet-title"><b>A · Opplasting (desktop)</b> — databehandling er lest; ett dokument leses, én fil avvist, én skannet PDF.</p>
+<section class="mock">
+  <div class="browser">
+    <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160</span></div>
+    <div class="app-header"><span class="brand">AI Study Buddy</span><span class="user">Ingrid</span></div>
+    <div class="main">
+      <h1>IBE160</h1>
+      <p class="lead">Last opp pensum for kurset. Vi lager sammendrag, nøkkelbegreper, kort og quiz fra det.</p>
+
+      <div class="row-between" style="margin-bottom:12px">
+        <h2>Last opp</h2>
+        <a href="#" class="btn-link meta-link">Om databehandling</a>
+      </div>
+
+      <div class="dropzone" aria-describedby="upload-errors">
+        <!-- real <input type="file" multiple> sits behind the button, labelled "Velg filer" -->
+        <button class="btn btn-primary" type="button">Velg filer</button>
+        <p class="muted">eller dra filene hit. Maks 20 MB og 150 sider per fil.</p>
+      </div>
+      <ul class="field-errors" id="upload-errors">
+        <li>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="margin-top:2px"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          <span><b>opptak-forelesning-uke5.pdf:</b> Filen er for stor (24 MB). Grensen er 20 MB.</span>
+        </li>
+      </ul>
+
+      <div class="files">
+        <!-- Document card: extracting -->
+        <div class="card doc-card">
+          <div class="doc-row">
+            <div class="doc-name">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+              <div><h3>uke5-datamodellering.pdf</h3><div class="muted small">40 sider</div></div>
+            </div>
+            <span class="badge badge-secondary">
+              <svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+              Leser filen …</span>
+          </div>
+        </div>
+
+        <!-- Document card: scanned PDF -->
+        <div class="card doc-card">
+          <div class="doc-row">
+            <div class="doc-name">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+              <div><h3>uke4-tavlenotater.pdf</h3><div class="muted small">12 sider</div></div>
+            </div>
+            <span class="badge badge-destructive">Kan ikke leses</span>
+          </div>
+          <p style="margin:12px 0 0">Denne PDF-en er skannet, så vi kan ikke lese teksten. Prøv en PDF med tekst.</p>
+          <div class="doc-actions"><button class="btn btn-outline btn-sm" type="button">Slett</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 2. First time: Processing Notice ===================== -->
+<p class="sheet-title"><b>B · Første gang</b> — databehandlingsvarselet over en deaktivert opplastingsflate.</p>
+<section class="mock">
+  <div class="browser">
+    <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160</span></div>
+    <div class="stage">
+      <div class="app-header"><span class="brand">AI Study Buddy</span><span class="user">Ingrid</span></div>
+      <div class="main" style="min-height:520px">
+        <h1>IBE160</h1>
+        <p class="lead">Last opp pensum for kurset. Vi lager sammendrag, nøkkelbegreper, kort og quiz fra det.</p>
+        <h2 style="margin-bottom:12px">Last opp</h2>
+        <div class="dropzone disabled" aria-disabled="true">
+          <button class="btn btn-primary" type="button" aria-disabled="true">Velg filer</button>
+          <p class="muted">eller dra filene hit. Maks 20 MB og 150 sider per fil.</p>
+        </div>
+        <p class="disabled-line">Du må lese om databehandling før du kan laste opp.</p>
+      </div>
+      <div class="overlay"></div>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="notice-title">
+        <svg class="icon close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        <h2 id="notice-title">Om databehandling</h2>
+        <p class="muted">Les dette før du laster opp din første fil.</p>
+        <p>Når du lager studiemateriell, sendes teksten fra filene dine til AI-leverandøren vår, <b>Anthropic</b>.</p>
+        <div class="placeholder">[Tekst kommer — venter på avklaring om leverandørens vilkår]</div>
+        <div class="dialog-footer"><button class="btn btn-primary" type="button">Jeg forstår</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 3. Document page: generation progress ===================== -->
+<p class="sheet-title"><b>C · Dokumentside</b> — studiemateriell lages; Sammendrag og Nøkkelbegreper er ferdige og kan åpnes.</p>
+<section class="mock">
+  <div class="browser">
+    <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:3000/kurs/ibe160/dokumenter/uke-5-datamodellering</span></div>
+    <div class="stage">
+      <div class="app-header"><span class="brand">AI Study Buddy</span><span class="user">Ingrid</span></div>
+      <div class="main" style="min-height:440px">
+        <p class="muted small" style="margin:0 0 4px">IBE160</p>
+        <div class="row-between" style="margin-bottom:24px">
+          <div><h1>Uke 5 – Datamodellering</h1><div class="muted">uke5-datamodellering.pdf · 40 sider</div></div>
+          <span class="badge badge-outline">Klar</span>
+        </div>
+
+        <div class="card" style="padding:20px 24px">
+          <h2>Studiemateriell</h2>
+          <ol class="steps">
+            <li>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              <span><b>Sammendrag</b> <span class="state">ferdig</span></span>
+              <a href="#" class="btn-link open">Åpne</a>
+            </li>
+            <li>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              <span><b>Nøkkelbegreper</b> <span class="state">ferdig</span></span>
+              <a href="#" class="btn-link open">Åpne</a>
+            </li>
+            <li>
+              <svg class="icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+              <span><b>Flashcards</b> <span class="state">pågår</span></span>
+            </li>
+            <li>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#737373" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>
+              <span><b>Quiz</b> <span class="state">venter</span></span>
+            </li>
+            <li>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#737373" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>
+              <span><b>Kvalitetssjekk</b> <span class="state">venter</span></span>
+            </li>
+          </ol>
+        </div>
+        <!-- one polite live region, mounted empty, on the document page -->
+        <div class="sr-only" aria-live="polite">Nøkkelbegreper ferdig.</div>
+      </div>
+      <div class="toast" role="status">Du kan gå videre, vi jobber i bakgrunnen.</div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

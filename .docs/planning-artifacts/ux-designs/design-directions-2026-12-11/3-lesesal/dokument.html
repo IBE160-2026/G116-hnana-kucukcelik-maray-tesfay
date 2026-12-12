@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesesal — Dokumentside</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>
+(function(){var q=new URLSearchParams(location.search).get("theme");var d=document.documentElement;
+d.dataset.theme=q||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+document.addEventListener("click",function(e){var b=e.target.closest("[data-toggle-theme]");if(!b)return;
+d.dataset.theme=d.dataset.theme==="dark"?"light":"dark";});})();
+</script>
+</head>
+<body>
+<header class="top"><div class="wrap top-row">
+  <a class="logo" href="#">AI Study Buddy</a>
+  <div class="top-actions"><button type="button" class="btn btn-ghost btn-icon" data-toggle-theme aria-label="Velg fargetema"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg></button><button type="button" class="btn btn-ghost btn-sm">Slett kontoen</button><button type="button" class="btn btn-outline btn-sm">Logg ut</button></div>
+</div></header>
+<main class="wrap doc">
+  <div class="doc-head"><a class="back" href="#"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>Tilbake til kurset</a><h1 class="doc-title">uke5-datamodellering.pdf</h1><p class="muted">40 sider · IBE160</p></div>
+  <section class="next" aria-label="Neste steg">
+    <div><p class="done" role="status">Ferdig! Du har 32 kort og 12 spørsmål klare.</p><p class="grounding">Kvalitetssjekk ferdig: 2 ikke verifisert.</p></div>
+    <a class="btn btn-primary btn-lg" href="#">Ta quiz</a>
+  </section>
+  <nav class="materials" aria-labelledby="m-h"><h2 id="m-h" class="h-sec">Studiemateriell</h2><ul><li><a href="#"><span class="m-name">Sammendrag</span><span class="m-count">14 punkter</span></a></li><li><a href="#"><span class="m-name">Nøkkelbegreper</span><span class="m-count">18 begreper</span></a></li><li><a href="#"><span class="m-name">Flashcards</span><span class="m-count">32 kort</span></a></li><li><a href="#"><span class="m-name">Spørsmål</span><span class="m-count">12 spørsmål</span></a></li><li><a href="#"><span class="m-name">Spør dokumentet</span><span class="m-count">Still spørsmål om teksten</span></a></li></ul></nav>
+  <section class="examples" aria-labelledby="e-h"><h2 id="e-h" class="h-sec">Fra sammendraget</h2><ul class="items"><li class="item">
+  <div class="item-head"><p class="item-text">En primærnøkkel identifiserer hver rad i en tabell entydig og kan aldri være tom.</p><span class="badge badge-ok"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>Verifisert</span></div>
+  <p class="source"><span class="source-label">Kilde:</span> <a class="chip" href="#" aria-label="s. 12, åpne side 12"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 12</a></p>
+</li><li class="item unverified">
+  <div class="item-head"><p class="item-text">Normalisering fjerner behovet for indekser i databasen.</p><span class="badge badge-warn"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Ikke verifisert</span></div>
+  <p class="reason"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>Vi fant ikke dette på side 18. Sjekk kilden før du stoler på det.</span></p>
+  <p class="source"><span class="source-label">Kilde:</span> <a class="chip" href="#" aria-label="s. 18, åpne side 18"><svg class="ico " aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>s. 18</a></p>
+</li></ul></section>
+  <section class="progress" aria-labelledby="p-h"><h2 id="p-h" class="h-sec">Fremdrift</h2>
+<ul class="steps"><li><svg class="ico step-ico" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Sammendrag — ferdig</span> <a href="#">Åpne</a></li><li><svg class="ico step-ico" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Nøkkelbegreper — ferdig</span> <a href="#">Åpne</a></li><li><svg class="ico step-ico" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Flashcards — ferdig</span> <a href="#">Åpne</a></li><li><svg class="ico step-ico" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Quiz — ferdig</span></li><li><svg class="ico step-ico" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Kvalitetssjekk — ferdig</span></li></ul></section>
+  <section class="regen" aria-labelledby="r-h"><h2 id="r-h" class="h-sec">Lag på nytt</h2>
+<form class="regen-form" onsubmit="return false">
+<fieldset><legend>Hva vil du lage på nytt?</legend><label class="radio"><input type="radio" name="k" value="all" checked> <span>Alt</span></label><label class="radio"><input type="radio" name="k" value="s"> <span>Sammendrag</span></label><label class="radio"><input type="radio" name="k" value="n"> <span>Nøkkelbegreper</span></label><label class="radio"><input type="radio" name="k" value="f"> <span>Flashcards</span></label><label class="radio"><input type="radio" name="k" value="q"> <span>Quiz</span></label></fieldset>
+<fieldset><legend>Detaljnivå</legend><label class="radio"><input type="radio" name="d" value="k"> <span>Kort <span class="muted">(omtrent 3 punkter per del)</span></span></label><label class="radio"><input type="radio" name="d" value="s" checked> <span>Standard <span class="muted">(omtrent 6 punkter per del)</span></span></label><label class="radio"><input type="radio" name="d" value="dt"> <span>Detaljert <span class="muted">(omtrent 12 punkter per del)</span></span></label></fieldset>
+<fieldset><legend>Språk på studiemateriellet</legend><label class="radio"><input type="radio" name="l" value="nb" checked> <span>Norsk</span></label><label class="radio"><input type="radio" name="l" value="en"> <span>Engelsk</span></label></fieldset>
+<div class="regen-actions"><button type="submit" class="btn btn-outline">Lag på nytt</button></div>
+</form></section>
+</main>
+</body>
+</html>
