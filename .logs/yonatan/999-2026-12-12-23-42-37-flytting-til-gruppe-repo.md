@@ -27,3 +27,26 @@ Få hele AI Study Buddy-appen, med historikk, inn i gruppe-repoet `IBE160-2026/G
 
 ### Åpne punkter
 - Bestemme hvordan `yonatan988/aistudybuddy` (som Vercel deployer fra) og gruppe-repoet holdes like fram til innleveringen 15.12, for eksempel med gruppe-repoet som ekstra remote i aistudybuddy.
+
+## 2026-12-12 kl. 23:48 — Yonatan
+
+### Oppgave
+Pushe flyttingen til gruppe-repoet, synke aistudybuddy med gruppe-repoet og sjekke at Vercel-deployen fortsatt virker. Studenten ga ja til push til begge repoene.
+
+### Plan
+- Pushe `flytt-aistudybuddy` fra testklonen til gruppe-repoets `main` (fast-forward, ingen force) og sjekke resultatet på GitHub.
+- Legge til gruppe-repoet som remote `gruppe` i aistudybuddy, og hente det inn med `git merge --ff-only gruppe/main`.
+- Pushe `main` til `origin` (`yonatan988/aistudybuddy`) og sjekke Vercel.
+- Sjekke om repoet har GitHub Actions-workflows.
+- Etter denne loggcommiten: pushe `main` til både `gruppe` og `origin`, slik at begge står på samme commit.
+
+### Resultat
+- Push til gruppe-repoet: `06334a0..14518fc`. GitHub viser 133 commits og 813 filer på `main`. `product-brief.md`, `CLAUDE.md`, `tilbakemelding-product-brief.md`, sesjonslogg-skillen og `technology.md` ligger der fortsatt.
+- aistudybuddy: remoten `gruppe` er lagt til, og `main` er spolt fram fra `e8d4fd7` til `14518fc` med `--ff-only`. Arbeidstreet var rent etterpå.
+- Push til `origin`: `e8d4fd7..14518fc`.
+- Vercel-deployen av `14518fc` ble success (2026-12-12 kl. 22:48 UTC), og https://aistudybuddy-plum.vercel.app/ svarer HTTP 200.
+- Ingen `.github/workflows` i repoet, og ingen GitHub Actions-kjøringer i noen av de to repoene.
+- Det åpne punktet fra forrige seksjon er løst: aistudybuddy har nå begge repoene som remotes (`origin` og `gruppe`), og `main` pushes til begge.
+
+### Åpne punkter
+- Ingen.
