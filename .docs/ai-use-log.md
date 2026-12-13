@@ -1297,3 +1297,45 @@ The file states three weaknesses openly:
 - Not tested, and said so in the README:
   - local Supabase with a real Anthropic key;
   - documents over 10 pages (the limit is read from the code).
+
+## 2026-12-13 — Promptene hentet ut, og README utvidet med prosess og historikk
+
+*Source: `.docs/prompts/` and `README.md`, and the session log in `.logs/yonatan/`. No spec. No app code changed.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- Found the local Claude Code session files for the project. There is one session (`41119e42`, 28.10–13.12) plus 123 subagent files, which were left out because the main agent wrote those prompts.
+- Wrote a script that extracts only messages I wrote or pasted (433), with time and branch. It leaves out:
+  - the agent's answers, tool results, automatic attachments (`<system-reminder>`, `<ide_selection>`, `<ide_opened_file>`) and expanded skill text;
+  - notifications from background tasks and context summaries.
+- Cleaned the prompts in the same script, because the repo is public:
+  - keys, passwords and `.env` values, including the Supabase project refs;
+  - email addresses;
+  - local paths that contain my username.
+
+  It printed only counts, never values.
+- Replaced the reflection-report text in the report prompts with one line, in the script and not by hand. The report is delivered separately in WISEflow. The instructions to the agent are kept; 23 blocks were replaced.
+- Listed what I had to check myself: names, long pasted blocks, and prompts that could look private.
+- Extended the README with:
+  - a screenshot of the document page;
+  - an overview of the folder structure;
+  - the section «Prosess og dokumentasjon», with links to planning, specs, verification, the AI use log, the prompts and the session logs;
+  - the section «Historikk» about the move into the group repo.
+
+**What I (the student) did**
+- Asked for the prompts to be stored, because the grading guide (criterion 1) asks for saved prompts and AI sessions.
+- Set the cleaning rules, and reviewed the list of things to check. Decided that the names, the security incident, the SM-5 prompt and my own `postgres://` example text (with ellipses instead of values) can stay.
+- Decided that the reflection-report text is left out until the report has been delivered.
+- Asked for the README sections because the grading guide (criterion 6) asks for them.
+
+**Problems the AI hit and how they were solved**
+- The first version of the cleaning replaced too much. The `-p "$SUPABASE_DB_PASSWORD"` commands and my own `postgres://` example were treated as secrets, so the rules were adjusted to skip variable references and placeholders. The cleaning still errs on the safe side; the README for the prompts says so.
+- The line numbers in the first list of things to check were wrong, because a prompt with several lines was counted as one line. The counter was fixed, and every reference was checked against the files.
+- The branch field is `HEAD` for every prompt, because the session was started in the folder above the repo. This is explained in the README for the prompts instead of being guessed.
+- The new task message itself contained the check words, so the extraction stops at the task that asked for it (13.12 kl. 14:21).
+
+**Verification**
+- The secrets scan was run as its own step. Its only hit in `.docs/prompts/` is my own `postgres://` example text with ellipses, which was approved.
+- No hits in `.docs/prompts/` for the username, the email addresses in the `.env` files, `sk-ant-`, `sb_`, `eyJ`, or the words «feriefølelse» and «Molde» from the report.
+- Every link in the README and in `.docs/prompts/README.md` points to a file that exists. I checked the screenshot for email addresses and other personal data.
