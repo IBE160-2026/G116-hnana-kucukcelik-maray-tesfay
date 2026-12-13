@@ -65,9 +65,11 @@ Appen kan kjøres på din egen maskin med Supabase i Docker og den falske Claude
    npx supabase start
    ```
 
+   `npm install` kan melde om sårbarheter. De ligger i utviklingsverktøy (ESLint) og er ikke med i appen som kjører.
+
    Første gang lastes Docker-bildene ned. Alle migrasjonene i `supabase/migrations/` kjøres. Meldingen `no files matched pattern: supabase/seed.sql` stopper ikke oppstarten; prosjektet har ingen seed-data.
 
-2. Vis de lokale verdiene med `npx supabase status -o env`, og lag filen `.env.development.local` i prosjektmappen (den er git-ignorert):
+2. Vis de lokale verdiene med `npx supabase status -o env`, og lag filen `.env.development.local` i prosjektmappen (den er git-ignorert): De samme verdiene vises også når `npx supabase start` er ferdig, men der heter de «Project URL», «Publishable» og «Secret».
 
    ```
    NEXT_PUBLIC_SUPABASE_URL=<API_URL>
@@ -86,7 +88,9 @@ Appen kan kjøres på din egen maskin med Supabase i Docker og den falske Claude
    npm run dev                                # http://localhost:3000
    ```
 
-4. Registrer en bruker på http://localhost:3000. E-postbekreftelse er slått av lokalt. Lag et kurs, last opp en PDF og lag studiemateriell. Den falske serveren har faste svar som viser til sidene 1–3, så PDF-en bør ha 3–10 sider. Grensen på 10 sider er lest ut av koden: større dokumenter gir feil i flashcard-steget. Flyten er testet med en PDF på 3 sider: registrering, opplasting, studiemateriell, quiz og «Spør dokumentet». Studiemateriellet er det samme faste testinnholdet uansett dokument, så kvalitetssjekken merker det meste som «Ikke verifisert». Flervalgsspørsmål i quizen virker. Tilbakemelding på kortsvar støttes ikke av den falske serveren og gir en feilmelding. «Spør dokumentet» svarer med teksten på side 1.
+   Den falske serveren kan skrive en advarsel om `MODULE_TYPELESS_PACKAGE_JSON`. Den er ufarlig og kan ignoreres.
+
+4. Registrer en bruker på http://localhost:3000. E-postbekreftelse er slått av lokalt. Lag et kurs, last opp en PDF og lag studiemateriell. Den falske serveren har faste svar som viser til sidene 1–3, så PDF-en bør ha 3–10 sider. Grensen på 10 sider er lest ut av koden: større dokumenter gir feil i flashcard-steget. Flyten er testet med en PDF på 3 sider: registrering, opplasting, studiemateriell, quiz og «Spør dokumentet». Studiemateriellet er det samme faste testinnholdet uansett dokument, så kvalitetssjekken merker det meste som «Ikke verifisert». Flervalgsspørsmål i quizen virker. Tilbakemelding på kortsvar støttes ikke av den falske serveren og gir en feilmelding. «Spør dokumentet» svarer med teksten på side 1. Med flere enn 10 sider stopper flashcard-steget med «tidsgrense – prøv igjen», selv om dokumentet står som «Klar». Den falske serveren svarer alltid med det samme norske testinnholdet (skrevet uten æ, ø og å). Velg derfor norsk som språk. Velger du engelsk, blir begrunnelsene for «Ikke verifisert» engelske mens innholdet er norsk.
 
 **Med ekte KI:** Sett `ANTHROPIC_API_KEY` i `.env.development.local` til din egen nøkkel, og fjern linjen `ANTHROPIC_BASE_URL`. Dette er samme KI-oppsett som appen bruker i drift, men kombinasjonen lokal Supabase og ekte nøkkel er ikke prøvd av oss.
 
