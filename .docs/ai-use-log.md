@@ -1248,3 +1248,52 @@ The file states three weaknesses openly:
   - No real key, no token and no `.env` file in the files or the history (only `.env.example`).
   - The hits were test values in `tests/` and the Supabase prod project ref.
 - The code is byte for byte the code in aistudybuddy `e8d4fd7`, which was verified on 2026-12-11 (see the Minimal+ entry), so the tests were not run again.
+
+## 2026-12-13 — Lokal kjøring uten våre nøkler, testet og dokumentert i README
+
+*Source: the session log in `.logs/yonatan/`. No spec. Only `README.md` changed; no app code.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What the AI did**
+- Tested once, on my machine only, whether the app runs without our cloud accounts:
+  - Supabase in Docker (`npx supabase start`); all 26 migrations ran, and the missing `seed.sql` gave only a message, not an error;
+  - the fake Claude server from the E2E tests and `npm run dev`;
+  - a temporary, git-ignored `.env.development.local` with the local values, so `.env.local` was not changed.
+- Ran a headless Playwright check against localhost with a 3-page PDF: sign-up, the data-processing notice, course, upload, study material («Ferdig»), one quiz answer and one question in «Spør dokumentet». It took three screenshots.
+- Checked which tests run without accounts, in a copy of the repo with no `.env` files:
+  - `tests/unit` and `tests/security` pass, except `client-bundle`, which needs a build first;
+  - `tests/auth`, `tests/proxy` and `tests/isolation` need the Supabase URL and keys;
+  - `tsc` and lint pass.
+- Updated the README:
+  - two ways to run under «Krav»;
+  - the table «Programmer du trenger»;
+  - the section «Kjøre lokalt uten våre nøkler»;
+  - a paragraph under «Tester» on which tests need accounts.
+
+**What I (the student) did**
+- Asked for the test and set the limits:
+  - my machine only; neither DEV nor prod is touched;
+  - no `seed.sql` without asking;
+  - no commit before I had seen the diff.
+- Read the diff and asked for four changes:
+  - two ways to run under «Krav»;
+  - a paragraph on real AI, marked as not tried;
+  - a note that the PDF should have 3–10 pages;
+  - a note that short-answer feedback is not supported by the fake server.
+
+**Problems the AI hit and how they were solved**
+- Docker Desktop was not running at first. The AI stopped and asked me to start it.
+- The first Playwright run failed. The fault was in the AI's test script, not in the app: it chose the file before the notice dialog had closed, while the upload field was still disabled. The project's own E2E test already waits for this. With the same wait added, the second run passed.
+- After the dev server was stopped, a Next.js child process still held port 3000. The AI checked that it was the process it had started, and stopped only that one.
+- The plan assumed that the isolation tests have a guard that requires a dev project. Reading the code showed they only need the three Supabase variables; only E2E checks for the dev URL. The README says only what was checked.
+
+**Verification**
+- Everything ran locally. The fake server took 5 calls and rejected no keys. The test users were in the local database, which was deleted with `npx supabase stop --no-backup`.
+- After the cleanup:
+  - `.env.development.local` and the test PDF are deleted;
+  - `git status` was clean;
+  - the Supabase CLI is still linked to DEV, not prod.
+- Not tested, and said so in the README:
+  - local Supabase with a real Anthropic key;
+  - documents over 10 pages (the limit is read from the code).

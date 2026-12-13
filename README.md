@@ -8,10 +8,25 @@ Planlegging og beslutninger ligger i `.docs/`: PRD, UX, arkitektur, epics, én s
 
 ## Krav
 
+Appen kan kjøres på to måter:
+
+- Lokalt uten kontoer: Node.js 24 og Docker Desktop (se «Kjøre lokalt uten våre nøkler»).
+- Med egne skykontoer og ekte KI: i tillegg et Supabase-prosjekt for utvikling (og et eget for prod) og en Anthropic-API-nøkkel.
+
+Andre krav:
+
 - Node.js 24 (rapportskriptet bruker `--env-file`)
-- Et Supabase-prosjekt for utvikling (og et eget for prod)
-- En Anthropic-API-nøkkel
 - Microsoft Edge for E2E-testene (Firefox og WebKit installeres med `npx playwright install firefox webkit`)
+
+### Programmer du trenger
+
+| Program | Brukes til | Versjon | Installeres av deg eller av prosjektet |
+|---|---|---|---|
+| Node.js (med npm) | Appen, testene, skriptene og den falske Claude-serveren | 24 | Deg |
+| Docker Desktop | Supabase lokalt (`npx supabase start`) | Testet med Docker 29.8.2 | Deg |
+| Supabase CLI | Migrasjoner og Supabase lokalt | 2.121.0 | Prosjektet (`npm install`) |
+| Playwright | E2E-testene | 1.64.1 | Prosjektet (`npm install`) |
+| Microsoft Edge | Nettleseren E2E-testene kjører i | – | Deg |
 
 ## Miljøvariabler
 
@@ -37,6 +52,44 @@ npm install
 npm run dev          # http://localhost:3000
 ```
 
+## Kjøre lokalt uten våre nøkler
+
+Appen kan kjøres på din egen maskin med Supabase i Docker og den falske Claude-serveren fra E2E-testene. Du trenger ingen Supabase- eller Anthropic-konto. KI-svarene er faste testsvar, ikke ekte generering.
+
+1. Start Docker Desktop. Kjør så i prosjektmappen:
+
+   ```
+   npm install
+   npx supabase start
+   ```
+
+   Første gang lastes Docker-bildene ned. Alle migrasjonene i `supabase/migrations/` kjøres. Meldingen `no files matched pattern: supabase/seed.sql` stopper ikke oppstarten; prosjektet har ingen seed-data.
+
+2. Vis de lokale verdiene med `npx supabase status -o env`, og lag filen `.env.development.local` i prosjektmappen (den er git-ignorert):
+
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=<API_URL>
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<PUBLISHABLE_KEY>
+   SUPABASE_SECRET_KEY=<SECRET_KEY>
+   ANTHROPIC_API_KEY=e2e-dummy-not-a-real-key
+   ANTHROPIC_BASE_URL=http://127.0.0.1:4011
+   ```
+
+   Den falske serveren godtar bare nøkkelen `e2e-dummy-not-a-real-key`. `npm run dev` leser `.env.development.local` foran `.env.local`, så en eventuell `.env.local` kan bli liggende.
+
+3. Start den falske Claude-serveren og appen i hver sin terminal:
+
+   ```
+   node tests/e2e/fake-anthropic-server.mjs   # http://127.0.0.1:4011
+   npm run dev                                # http://localhost:3000
+   ```
+
+4. Registrer en bruker på http://localhost:3000. E-postbekreftelse er slått av lokalt. Lag et kurs, last opp en PDF og lag studiemateriell. Den falske serveren har faste svar som viser til sidene 1–3, så PDF-en bør ha 3–10 sider. Grensen på 10 sider er lest ut av koden: større dokumenter gir feil i flashcard-steget. Flyten er testet med en PDF på 3 sider: registrering, opplasting, studiemateriell, quiz og «Spør dokumentet». Studiemateriellet er det samme faste testinnholdet uansett dokument, så kvalitetssjekken merker det meste som «Ikke verifisert». Flervalgsspørsmål i quizen virker. Tilbakemelding på kortsvar støttes ikke av den falske serveren og gir en feilmelding. «Spør dokumentet» svarer med teksten på side 1.
+
+**Med ekte KI:** Sett `ANTHROPIC_API_KEY` i `.env.development.local` til din egen nøkkel, og fjern linjen `ANTHROPIC_BASE_URL`. Dette er samme KI-oppsett som appen bruker i drift, men kombinasjonen lokal Supabase og ekte nøkkel er ikke prøvd av oss.
+
+5. Stopp appen og den falske serveren med Ctrl+C. Stopp Supabase og slett de lokale dataene med `npx supabase stop --no-backup`. Slett `.env.development.local` når du er ferdig.
+
 ## Database og migrasjoner
 
 Alle skjemaendringer ligger i `supabase/migrations/` og kjøres med Supabase CLI. CLI-en er koblet til dev til vanlig.
@@ -57,6 +110,8 @@ Prod: koble CLI-en til prod-ref-en, kjør `--dry-run` og deretter `db push`, og 
   - Testen «the cap holds under parallel submissions» i `tests/isolation/short-answer.test.ts` er kjent som ustabil (se `deferred-work.md`).
 - `npm run test:e2e`: Playwright mot dev, med en falsk Claude-server. Den ekte API-nøkkelen brukes aldri, og kjøringen stopper hvis Supabase-URL-en ikke er dev. Standard er Edge, Firefox og WebKit, men kjerneflyten kjøres bare i Edge. Med `E2E_CORE_ALL_ENGINES=1` kjøres kjerneflyten i alle tre.
 - `npx tsc --noEmit` og `npm run lint`.
+
+Uten egne kontoer (prøvd i en kopi av repoet uten `.env`-filer) går `npx vitest run tests/unit tests/security`, `npx tsc --noEmit` og `npm run lint` gjennom. Unntaket er `tests/security/client-bundle.test.ts`, som sjekker den bygde appen og feiler hvis `npm run build` ikke er kjørt først. Testene i `tests/auth`, `tests/proxy` og `tests/isolation` trenger `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` og `SUPABASE_SECRET_KEY`, og vi kjører dem mot dev-prosjektet. E2E-testene stopper hvis Supabase-URL-en ikke er `<SUPABASE_DEV_PROJECT_REF>.supabase.co`, så de krever et dev-prosjekt i skyen.
 
 ## Kostnads- og kvalitetsrapport
 
