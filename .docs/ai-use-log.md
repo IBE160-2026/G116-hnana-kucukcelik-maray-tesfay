@@ -1337,5 +1337,27 @@ The file states three weaknesses openly:
 
 **Verification**
 - The secrets scan was run as its own step. Its only hit in `.docs/prompts/` is my own `postgres://` example text with ellipses, which was approved.
-- No hits in `.docs/prompts/` for the username, the email addresses in the `.env` files, `sk-ant-`, `sb_`, `eyJ`, or the words «feriefølelse» and «Molde» from the report.
+- No hits in `.docs/prompts/` for the username, the email addresses in the `.env` files, `sk-ant-`, `sb_`, `eyJ`, or personal words from the report.
 - Every link in the README and in `.docs/prompts/README.md` points to a file that exists. I checked the screenshot for email addresses and other personal data.
+
+## 2026-12-13 — README rettet etter Mohammeds test av lokal kjøring
+
+*Source: `.logs/mohammed/001-2026-12-13-test-av-readme.md` (PR #1, merged as `0a2c8f8`) and `README.md`. No spec. No app code changed.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What happened**
+- Mohammed followed the README section «Kjøre lokalt uten våre nøkler» on his own Windows machine and logged the result in PR #1, which was merged as `0a2c8f8`.
+- The AI reviewed his log, ran `npm audit` and traced the English «Ikke verifisert» reasons to `lib/ai/grounding.ts`, read-only.
+
+**What the AI changed**
+- Fixed four unclear points from his log in the README:
+  - the value names that `npx supabase start` shows («Project URL», «Publishable», «Secret»);
+  - the `npm audit` message: the vulnerabilities are in dev dependencies only (ESLint). `npm audit fix` was deliberately not run before the deadline;
+  - the `MODULE_TYPELESS_PACKAGE_JSON` warning from the fake server;
+  - language choice and the page limit with the fake server.
+- Rephrased two check notes, in this log and in session log 997, so they no longer show words from the report.
+
+**What I (the student) did**
+- Decided which points to fix and gave the wording for the README.
+- Approved the merge of PR #1, the commit and the push.
