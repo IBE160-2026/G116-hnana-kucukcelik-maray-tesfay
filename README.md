@@ -1,5 +1,7 @@
 # AI Study Buddy
 
+![Dokumentsiden i AI Study Buddy, med studiemateriell, verifiseringsmerker og kildehenvisninger](.docs/skjermbilder/dokumentside.png)
+
 Studieassistent laget i emnet IBE160. Studenten laster opp eget pensum (PDF, .txt, .md) i et kurs og får sammendrag, nøkkelbegreper, flashcards og quiz. Hvert element har en kildehenvisning til siden det kommer fra, og en kvalitetssjekk merker elementer som ikke støttes av teksten. Appen har også repetisjon, svake punkter, quizhistorikk og «Spør dokumentet».
 
 Teknologi: Next.js 16 (App Router), Supabase (Postgres med RLS, Auth, Storage), Claude (Anthropic) for KI, Tailwind og shadcn/ui. Appen kjører på Vercel.
@@ -123,6 +125,52 @@ node --env-file=.env.local --env-file=.env.prod.local scripts/generation-job-rep
 ## Utrulling
 
 `main` deployes automatisk til Vercel. Miljøvariablene settes i Vercel-prosjektet.
+
+## Mappestruktur
+
+| Mappe | Innhold |
+|---|---|
+| `app/` | Sidene og rutene (Next.js App Router) |
+| `components/` | Felles komponenter: header, innloggingsskjemaer og `ui/` (shadcn/ui) |
+| `features/` | Appens funksjoner, én mappe per område: kurs, dokumenter, generering, materiell, quiz, repetisjon, svake punkter, «Spør dokumentet» og konto |
+| `lib/` | KI-klienten og kallene til Claude (`lib/ai/`), Supabase-klientene (`lib/supabase/`) og små hjelpefunksjoner |
+| `supabase/` | Supabase-konfigurasjonen og databasemigrasjonene |
+| `tests/` | Enhets-, sikkerhets-, auth-, proxy-, isolasjons- og E2E-tester |
+| `scripts/` | Rapportskriptet for kostnad og kvalitet |
+| `.docs/` | Planlegging, specs, verifisering, KI-logg, prompter og skjermbilder |
+| `.logs/` | Sesjonslogger, én mappe per bruker |
+| `.claude/` | Skills og agenter for Claude Code: BMad, Impeccable og sesjonslogg |
+| `_bmad/` | Konfigurasjon og skript for BMad-metoden |
+
+## Prosess og dokumentasjon
+
+Planlegging (`.docs/planning-artifacts/`):
+
+- [Product brief](.docs/planning-artifacts/product-brief.md)
+- [PRD](.docs/planning-artifacts/prds/prd-ai-study-buddy-2026-10-16/prd.md)
+- UX: [DESIGN.md](.docs/planning-artifacts/ux-designs/ux-ai-study-buddy-2026-10-19/DESIGN.md), [EXPERIENCE.md](.docs/planning-artifacts/ux-designs/ux-ai-study-buddy-2026-10-19/EXPERIENCE.md) og [designretningene](.docs/planning-artifacts/ux-designs/design-directions-2026-12-11/README.md)
+- Arkitektur: [ARCHITECTURE-SPINE.md](.docs/planning-artifacts/architecture/architecture-ai-study-buddy-2026-10-19/ARCHITECTURE-SPINE.md) og [technology.md](.docs/planning-artifacts/architecture/technology.md)
+- [Epics og stories](.docs/planning-artifacts/epics.md)
+
+Gjennomføring (`.docs/implementation-artifacts/`):
+
+- [Én spec per story](.docs/implementation-artifacts/) (`spec-*.md`), hver med en «Review Triage Log» fra gjennomgangen med tre reviewere
+- [sprint-status.yaml](.docs/implementation-artifacts/sprint-status.yaml): status for epics og stories
+- [fr-verification.md](.docs/implementation-artifacts/fr-verification.md): verifisering av funksjonskravene FR-1 til FR-32
+- [readiness-check-retroactive.md](.docs/implementation-artifacts/readiness-check-retroactive.md): readiness-sjekken, kjørt i etterkant
+- [sm5-user-test.md](.docs/implementation-artifacts/sm5-user-test.md): brukertest med fem medstudenter
+- [design-audit-impeccable.md](.docs/implementation-artifacts/design-audit-impeccable.md): designvurdering med Impeccable
+- [deferred-work.md](.docs/implementation-artifacts/deferred-work.md): kjente begrensninger og utsatt arbeid
+
+KI-bruk:
+
+- [.docs/ai-use-log.md](.docs/ai-use-log.md): hva KI gjorde og hva vi gjorde, per story og oppgave
+- [.docs/prompts/](.docs/prompts/README.md): promptene fra Claude Code-øktene, hentet ut fra de lokale øktfilene
+- [.logs/](.logs/): sesjonslogger
+
+## Historikk
+
+Appen ble utviklet i et eget repo fra 27.10.2026 og flyttet inn i dette repoet 12.12.2026 med full commit-historikk (merge-commit `392622b`). Commit-datoene viser derfor når arbeidet faktisk ble gjort.
 
 ## Om gruppen (opprinnelig README)
 
