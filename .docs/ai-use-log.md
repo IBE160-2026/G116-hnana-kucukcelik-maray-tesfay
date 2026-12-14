@@ -1387,3 +1387,22 @@ The file states three weaknesses openly:
 **What I (the student) did**
 - Chose which points to fix. The wording was drafted with Claude in Cowork and approved by me.
 - Approved the merge of PR #2 and PR #3, the commit and the push.
+
+## 2026-12-14 — Siste uttrekk av prompter før innlevering
+
+*Source: `.docs/prompts/` and the local Claude Code session file (`41119e42`). No spec. No app code changed.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What happened**
+- Last extraction of my prompts before the deadline, with the same script and cleaning as on 13.12.
+- Period: 13.12.2026 kl. 14:33 (the first prompt after the extraction on 13.12) to 14.12.2026 kl. 17:30.
+- 27 new prompts: 18 added to `2026-12-07-41119e42.md` and 9 in the new file `2026-12-14-41119e42.md`. The total is now 460.
+
+**What the AI changed**
+- Cleaning, as before: 32 paths and 4 other occurrences of the username replaced. No secrets, project refs or email addresses were found in the new prompts. All email addresses are now removed, including test addresses.
+- Report text: most of these prompts were about the reflection report, and the text was pasted in several ways. The script now also compares with every version of the report. Whole paragraphs, sentences in «…» and single words from the report were replaced with «[Rapporttekst utelatt – refleksjonsrapporten leveres separat i WISEflow]» (47 places and 18 single words). Text that is already in the repo, such as section names in the README, was kept.
+- Updated the counts and the period in `.docs/prompts/README.md`.
+
+**What I (the student) did**
+- Approved the extraction, the commit and the push.
