@@ -1359,5 +1359,31 @@ The file states three weaknesses openly:
 - Rephrased two check notes, in this log and in session log 997, so they no longer show words from the report.
 
 **What I (the student) did**
-- Decided which points to fix and gave the wording for the README.
+- Decided which points to fix. The wording was drafted with Claude in Cowork and approved by me.
 - Approved the merge of PR #1, the commit and the push.
+
+## 2026-12-14 — README rettet etter Bedirhans og Karims test
+
+*Source: `.logs/bedirhan/001-2026-12-13-test-av-readme.md` (PR #2), `.logs/karim/001-2026-12-14-test-av-readme.md` (PR #3) and `README.md`. No spec. No app code changed.*
+
+**Tool:** Claude Code (Claude Opus 5.5).
+
+**What happened**
+- Bedirhan (PR #2) and Karim (PR #3) tested the README section «Kjøre lokalt uten våre nøkler» on Windows with PowerShell.
+- Bedirhan tested on Mohammed's PC, in a separate folder and with his own Git name.
+- Karim's branch was based on `c2cc459`, so he tested the README from before the fixes in `65bf844`.
+- The AI reviewed both PRs (secrets scan, one log file each), and both were merged.
+
+**What the AI changed**
+- Fixed in the README:
+  - PowerShell blocking `npm` (use `npm.cmd`/`npx.cmd`);
+  - changes to `package-lock.json` are not to be committed;
+  - both terminals must run at the same time;
+  - a health check for the fake server;
+  - restarting the app after a change to `.env.development.local`;
+  - the colon in step 2.
+- `npm ci` was considered but not introduced before the deadline.
+
+**What I (the student) did**
+- Chose which points to fix. The wording was drafted with Claude in Cowork and approved by me.
+- Approved the merge of PR #2 and PR #3, the commit and the push.
